@@ -1,53 +1,105 @@
 # Core Concepts
 
-## Architecture
+## The shape of a store
 
-SencilloDB is an in-memory object store that persists to a JSON file or a folder of JSON files.
+Everything lives in plain JSON. A collection is an object holding metadata keys plus one array per **index bucket**:
 
-1.  **In-Memory**: All data (or active collections in folder mode) is loaded into memory when accessed. Operations are performed on the in-memory object.
-SencilloDB uses a unique indexing system where data is stored in buckets based on an index key. This allows for efficient retrieval if the index key is known.
-
-### Secondary Indexes
-You can also create secondary indexes on any field using `ensureIndex`. This allows for O(1) retrieval of documents based on that field, significantly speeding up queries that filter by that field.
-
-2.  **Persistence**: Data is written back to disk only at the end of a successful transaction.
-3.  **JSON Structure**: Data is stored in a hierarchical JSON format:
-    ```json
-    {
-      "collectionName": {
-        "__stats": { "inserted": 0, "total": 0 },
-        "indexName": [
-          { "_id": 1, "data": "..." }
-        ]
+```json
+{
+  "users": {
+    "__stats": { "inserted": 3, "total": 2 },
+    "__id_map": { "1": "default", "3": "default" },
+    "__secondary_indexes": {
+      "email": {
+        "__v": 2,
+        "unique": true,
+        "values": { "alice@example.com": [1] },
+        "order": ["alice@example.com"]
       }
-    }
-    ```
+    },
+    "__ttls": { "createdAt": 86400 },
+    "default": [{ "_id": 1, "name": "Alice", "email": "alice@example.com" }]
+  }
+}
+```
 
-### Persistence Modes
-- **Standard (Single File)**: The entire database is written to a single JSON file after every transaction. Simple and robust, but slower for large datasets.
-- **Append-Only File (AOF)**: Operations are appended to a log file (`.aof`). Faster writes. Requires periodic `compact()`.
-- **Folder Mode (Lazy Loading)**: Each collection is stored in its own file within a folder. Collections are loaded on demand and only modified collections are saved. Ideal for larger datasets where the whole DB doesn't fit in memory or to speed up startup/writes.
+| Key | Meaning |
+| --- | --- |
+| `__stats.inserted` | Highest `_id` handed out so far (ids are never reused) |
+| `__stats.total` | Live document count |
+| `__id_map` | `_id` → bucket name, so a document can be found without scanning |
+| `__secondary_indexes` | Value → ids, with a sorted key list so ranges can use it |
+| `__ttls` | Field → lifetime in seconds |
 
-## Transactions
+Names beginning with `__` are reserved; an index bucket may not use one.
 
-All operations in SencilloDB are performed within a **transaction**.
+## Collections
+
+A collection is a logical group of documents — `users`, `posts`, `sessions`. Collections are created implicitly by the first write.
+
+## Index buckets
+
+Within a collection, documents are partitioned into buckets. The default bucket is `"default"`. A bucket is chosen per document:
 
 ```javascript
-await db.transaction(async (tx) => {
-  // Operations here are atomic.
-  // The file save only happens if this callback completes without error.
-  await tx.create({ ... });
-  await tx.update({ ... });
+await tx.createMany({
+  collection: "users",
+  index: (user) => user.country,   // one bucket per country
+  data: [{ name: "Alice", country: "us" }, { name: "Yuki", country: "jp" }],
+});
+
+// reads restricted to one bucket never touch the others
+await tx.findMany({ collection: "users", index: "jp" });
+```
+
+Buckets matter most in sharded mode, where each one is a separate file that loads only when touched. In single file mode they are still a cheap way to narrow a query.
+
+To move a document between buckets during an update, pass an object:
+
+```javascript
+await tx.update({
+  collection: "users",
+  _id: 4,
+  data: { name: "Steve", age: 37 },
+  index: { current: "B", new: (user) => user.name[0] },
 });
 ```
 
-- **`tx` Object**: The callback receives a `tx` object containing methods like `create`, `update`, `find`, etc.
-- **Return Value**: The `transaction` method returns a Promise that resolves to whatever your callback returns.
-- **Safety**: If an error occurs in the callback, changes are discarded and not saved.
-- **Concurrency**: Transactions are serialized using a Mutex.
+Only `new` decides where the document lands; `current` is documentation for the reader.
 
-## Collections and Indexes
+## Documents and `_id`
 
-- **Collection**: A logical grouping of documents (e.g., "users", "products").
-- **Index**: A way to partition data within a collection. The default index is `"default"`. You can use custom indexes to organize data (e.g., by category, by first letter).
-- **_id**: Every document is assigned a unique, auto-incrementing `_id` within its collection.
+Every document gets an auto-incrementing numeric `_id`, unique within its collection. Ids are not reused after a delete. `rewriteCollection` renumbers them from 1.
+
+## Transactions
+
+Every operation runs inside a transaction:
+
+```javascript
+const result = await db.transaction(async (tx) => {
+  await tx.create({ collection: "users", data: { name: "Alice" } });
+  await tx.update({ collection: "stats", _id: 1, $inc: { users: 1 } });
+  return "done";
+});
+```
+
+- The callback receives a `tx` handle with every operation on it.
+- `transaction` resolves to whatever the callback returns.
+- If the callback throws, nothing is written and the in-memory state is restored from the last commit. The error is re-thrown to you.
+- Transactions are serialized by an in-process mutex, so concurrent calls queue rather than interleave. Add `lock: true` to extend that guarantee across processes — see [Concurrency and Crash Safety](./concurrency.md).
+- Read-only transactions do not rewrite the store.
+
+## Returned documents are copies
+
+`find`, `findMany`, `create` and `update` return deep copies by default, so mutating a result cannot corrupt the in-memory store or desynchronise an index. If you are reading large result sets in a hot loop and know what you are doing, `clone: false` returns live references instead.
+
+## Persistence
+
+Data is written at the end of a successful transaction:
+
+- **Single file** — the whole store is rewritten (atomically, via a temp file and rename).
+- **Folder** — only the collections you touched are rewritten.
+- **Sharded** — only the touched collection's metadata and buckets are rewritten.
+- **AOF** — nothing is rewritten; the resolved effects are appended to a log, folded back in by `compact()`.
+
+More in [Persistence Modes](./persistence.md).

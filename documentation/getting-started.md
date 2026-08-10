@@ -2,40 +2,94 @@
 
 ## Installation
 
-Install SencilloDB using npm:
-
 ```bash
 npm install sencillodb
 ```
 
-SencilloDB is written in TypeScript and includes type definitions out of the box.
+SencilloDB is written in TypeScript and ships its own type definitions. It is ESM only and requires Node 18 or newer.
 
-## Basic Usage
-
-Import `SencilloDB` and create an instance. By default, it will save data to `sencillo.json` in the current directory.
+## Your first store
 
 ```javascript
 import { SencilloDB } from "sencillodb";
 
-// Initialize the database
 const db = new SencilloDB({ file: "./my-database.json" });
 
-// Perform a transaction
-const result = await db.transaction((tx) => {
-  // Create a new document
-  const newUser = tx.create({
-    data: { name: "Alice", age: 30 },
+const user = await db.transaction(async (tx) => {
+  return tx.create({
     collection: "users",
+    data: { name: "Alice", age: 30 },
   });
-  
-  return newUser;
 });
 
-console.log(result);
+console.log(user); // { name: "Alice", age: 30, _id: 1 }
 ```
 
-## Next Steps
+The file is created for you if it does not exist (including any missing parent folders). Every write happens inside a transaction, and nothing reaches disk until the callback returns without throwing.
 
-- Learn about [Core Concepts](./core-concepts.md)
-- Explore the [API Reference](./api-reference.md)
-- Check out [Advanced Usage](./advanced-usage.md) for hooks and resource managers.
+## Reading data back
+
+```javascript
+const adults = await db.transaction((tx) =>
+  tx.findMany({
+    collection: "users",
+    filter: { age: { $gte: 18 } },
+    sort: (a, b) => a.age - b.age,
+    limit: 10,
+  })
+);
+
+const total = await db.transaction((tx) => tx.count({ collection: "users" }));
+```
+
+`find` returns the first match (or `undefined`), `findMany` returns an array, `count` returns a number.
+
+## Updating and deleting
+
+```javascript
+await db.transaction(async (tx) => {
+  // patch a few fields
+  await tx.update({ collection: "users", _id: 1, $set: { age: 31 } });
+
+  // replace the whole document
+  await tx.update({ collection: "users", _id: 1, data: { name: "Alice", age: 31 } });
+
+  // patch everything matching a filter
+  await tx.updateMany({ collection: "users", filter: { age: { $lt: 18 } }, $set: { minor: true } });
+
+  await tx.destroy({ collection: "users", _id: 1 });
+});
+```
+
+## Speeding up lookups
+
+A secondary index turns a scan into a direct lookup, and can enforce uniqueness:
+
+```javascript
+await db.transaction(async (tx) => {
+  await tx.ensureIndex({ collection: "users", field: "email", unique: true });
+});
+
+// uses the index
+const alice = await db.transaction((tx) =>
+  tx.find({ collection: "users", filter: { email: "alice@example.com" } })
+);
+```
+
+## Picking a storage mode
+
+| Mode | Config | Good for |
+| --- | --- | --- |
+| Single file | `{ file: "./app.json" }` | Small stores, easy to inspect and copy |
+| Folder | `{ folder: "./data" }` | Many collections, only touched ones load and save |
+| Sharded | `{ folder: "./data", sharding: true }` | Large collections split across index buckets |
+
+See [Persistence Modes](./persistence.md) for the trade-offs.
+
+## Next steps
+
+- [Core Concepts](./core-concepts.md) — collections, index buckets, transactions
+- [Querying](./querying.md) — operators, sorting, pagination, relations
+- [Indexes, Unique Constraints and TTL](./indexes.md)
+- [API Reference](./api-reference.md)
+- [Advanced Usage](./advanced-usage.md)

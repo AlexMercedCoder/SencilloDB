@@ -1,23 +1,52 @@
 {
   "name": "sencillodb",
-  "version": "0.6.0",
-  "description": "JSON file based data store",
+  "version": "0.7.0",
+  "description": "A simple JSON file based object store with transactions, indexes, sharding and an append only log",
   "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "rimraf dist && tsc",
-    "prepublishOnly": "npm run build",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build && npm test",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
+    "bench": "npm run build && node bench/bench.js"
   },
-  "type": "module",
-  "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "readme.md"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AlexMercedCoder/SencilloDB.git"
   },
-  "keywords": [],
+  "keywords": [
+    "database",
+    "json",
+    "json-database",
+    "embedded-database",
+    "nosql",
+    "document-store",
+    "file-database",
+    "flat-file",
+    "transactions",
+    "typescript",
+    "esm"
+  ],
   "author": "Alex Merced",
   "license": "ISC",
   "bugs": {

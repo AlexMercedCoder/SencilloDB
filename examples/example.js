@@ -1,9 +1,13 @@
-import { SencilloDB } from "../index.js";
+// Run `npm run build` first — the examples import the compiled output.
+//
+// Basic transaction: bulk insert into dynamic index buckets, move a document
+// between buckets, delete one, and read the rest back.
+import { SencilloDB } from "../dist/index.js";
 
-const db = new SencilloDB({ file: "./app.json" });
+const db = new SencilloDB({ file: "./examples/tmp/app.json" });
 
-const people = await db.transaction((tx) => {
-  tx.createMany({
+const people = await db.transaction(async (tx) => {
+  await tx.createMany({
     data: [
       { name: "Alex Merced", age: 24 },
       { name: "Alex Merced 1", age: 25 },
@@ -11,30 +15,20 @@ const people = await db.transaction((tx) => {
       { name: "Alex Merced 3", age: 27 },
     ],
     collection: "people",
-    index: (i) => i.age
+    index: (person) => person.age,
   });
 
-  tx.update({
+  // Changing the age also changes the bucket the document belongs in.
+  await tx.update({
     _id: 4,
     data: { name: "Alex Merced three", age: 37 },
     collection: "people",
-    index: {
-      current: 27,
-      new: (i) => i.age
-    }
+    index: { current: "27", new: (person) => person.age },
   });
 
-  tx.destroy({ _id: 3, collection: "people" , index: 26});
+  await tx.destroy({ _id: 3, collection: "people" });
 
-  const people = tx.findMany({
-      callback: (i) => {
-          console.log(i)
-          return true
-      },
-      collection: "people"
-  })
-
-  return people;
+  return tx.findMany({ collection: "people" });
 });
 
 console.log(people);

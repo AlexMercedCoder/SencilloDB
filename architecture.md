@@ -1,133 +1,112 @@
-# SencilloDB Architecture
+# Architecture
 
-## Overview
-SencilloDB is a lightweight, JSON-based object store designed for simplicity and flexibility. It operates primarily in-memory, persisting data to a JSON file (or custom storage via hooks) at the end of each transaction. It now supports **Collection-Level Persistence (Lazy Loading)** for handling larger datasets by splitting data across multiple files.
+How the source is organised and why. For usage, start at the [readme](./readme.md).
 
-## Core Components
+## Module map
 
-### 1. SencilloDB Class (`src/index.ts`)
-The main class that manages the database instance.
-- **Constructor**: Initializes the DB with a file path, a folder path (for lazy loading), or custom load/save hooks.
-- **State**: Maintains the database state in memory (`#db`). In folder mode, collections are loaded into memory only when accessed.
-- **Persistence**: 
-    - `#loadDB()`: Loads data from the file or `loadHook` (Single File Mode).
-    - `#getCollection(name)`: Lazily loads a specific collection from disk (Folder Mode).
-    - `#saveDB()`: Saves data to the file or `saveHook`. In Folder Mode, it saves only modified ("dirty") collections.
-- **Transaction Management**: 
-    - `transaction(callback)`: Handles atomic operations. It passes a transaction object (`tx`) to the callback and saves the DB only if the callback executes successfully. All operations are asynchronous.
+```
+src/
+  index.ts               public exports
+  db.ts                  the SencilloDB class: transactions, CRUD, queries
+  types.ts               shared interfaces and the AOF effect union
+  errors.ts              the error hierarchy
+  utils.ts               mutex, name encoding, cloning, sorted-key helpers
+  query.ts               filter matching, update operators, index hints
+  indexes.ts             secondary index maintenance and lookups
+  aof.ts                 the append only log
+  cache.ts               LRU bookkeeping
+  lock.ts                advisory cross process lock
+  resource-manager.ts    schema validation, hooks, quickTx
+  bfj.d.ts               ambient types for the untyped bfj dependency
+  persistence/
+    adapter.ts           the StorageAdapter interface and its factory
+    io.ts                atomic and streaming json read/write
+    single-file.ts       whole store in one file
+    folder.ts            one file per collection
+    sharded.ts           one file per index bucket
+```
 
-### 2. Transaction Operations
-The `tx` object exposed in `transaction` supports the following operations (all return Promises):
-- **CRUD**:
-    - `create(instructions)`: Adds a document.
-    - `update(instructions)`: Updates a document by `_id`.
-    - `destroy(instructions)`: Removes a document by `_id`.
-    - `find(instructions)`: Finds a single document matching a callback.
-    - `findMany(instructions)`: Finds multiple documents matching a callback.
-    - `createMany(instructions)`: Batch creation of documents.
-- **Schema/Index Management**:
-    - `dropCollection(instructions)`: Deletes an entire collection.
-    - `dropIndex(instructions)`: Deletes a specific index within a collection.
-    - `rewriteCollection(instructions)`: Re-indexes and sorts a collection.
-    - `ensureIndex(instructions)`: Creates a secondary index.
+Until v0.7.0 nearly all of this lived in one 1,187-line file. The split was not cosmetic: most of the bugs that version shipped with were *feature interaction* bugs — sharding plus a cold shard, folder mode plus the append only log, eviction plus a rollback — and they were hard to see because the combinations were implicit. Behind an adapter interface each one is an explicit, testable object.
 
-### 3. Quick Transactions (`quickTx`)
-A helper function that wraps `transaction` to perform single operations without manually invoking the transaction method.
+## The storage adapter
 
-### 4. Resource Manager (`createResourceManager`)
-A factory function that creates a wrapper around `SencilloDB` to enforce schemas.
-- **Validation**: Checks if data matches the defined schema (property existence and type).
-- **Execution**: Delegates operations to `quickTx` after validation.
+`db.ts` never branches on file layout. It asks an adapter:
 
-### 5. Error Handling
-SencilloDB uses custom error classes for better debugging:
-- `SencilloDBError`: Base class for all errors.
-- `CollectionNotFoundError`: Thrown when accessing a non-existent collection.
-- `IndexNotFoundError`: Thrown when accessing a non-existent index.
-- `DocumentNotFoundError`: Thrown when an operation targets a non-existent document ID.
-- `ValidationError`: Thrown when input data fails validation (e.g., missing required fields, wrong type).
-- `DatabaseNotLoadedError`: Thrown if operations are attempted before the DB is loaded.
+```typescript
+interface StorageAdapter {
+  readonly lazy: boolean;     // collections load on demand
+  readonly sharded: boolean;  // buckets live in their own files
+  readonly aofFile: string;
+  readonly lockFile: string;
 
-### 6. Concurrency Control
-SencilloDB ensures data integrity in concurrent environments:
-- **Mutex**: A mutex lock serializes all transactions, ensuring that only one transaction modifies the in-memory state and writes to the file at a time.
-- **Atomic Writes**: Data is written to a temporary file first and then renamed to the target file. This prevents data corruption if the process crashes during a write operation.
-
-### 7. Query Engine
-SencilloDB supports structured queries with MongoDB-like operators:
-- **Comparison**: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`
-- **Array**: `$in`, `$nin`
-- **Evaluation**: `$regex`
-
-### 8. Relations & Population
-SencilloDB supports basic relational data retrieval:
-- **Population**: `find` and `findMany` operations can automatically replace reference IDs with the actual related documents from other collections using the `populate` option.
-
-### 9. Secondary Indexing
-SencilloDB supports true secondary indexing for O(1) lookups:
-- **`ensureIndex`**: Creates a secondary index on a specific field.
-- **Optimization**: `find` and `findMany` queries automatically use secondary indexes if the filter contains an equality check on an indexed field.
-- **Maintenance**: Indexes are automatically updated on `create`, `update`, and `destroy` operations.
-
-### 10. Append-Only File (AOF) Persistence
-SencilloDB supports AOF persistence for high-throughput write scenarios:
-- **Log-Based**: Writes are appended to an `.aof` file instead of rewriting the entire database.
-- **Replay**: On startup, the AOF log is replayed to restore the database state.
-- **Compaction**: The `compact()` method merges the AOF log into the main JSON file and clears the log.
-
-### 11. Collection-Level Persistence (Lazy Loading)
-For larger datasets, SencilloDB can be configured to use a folder instead of a single file:
-- **Folder Mode**: Each collection is stored in its own JSON file (e.g., `users.json`, `posts.json`).
-- **Lazy Loading**: Collections are loaded into memory only when they are accessed by a transaction.
-- **Efficient Writes**: Only collections that have been modified during a transaction are written back to disk.
-- **Memory Management**: This allows SencilloDB to handle datasets larger than what would comfortably fit in a single JSON file, provided that the working set (active collections) fits in memory.
-
-### 12. Stream Processing
-To efficiently handle large files without blocking the event loop or consuming excessive memory:
-- **Streaming I/O**: Uses `bfj` (Big Friendly JSON) to stream JSON parsing and stringification.
-- **Asynchronous Processing**: Reads and writes are performed in chunks, allowing the application to remain responsive even when loading or saving large datasets.
-
-### 13. Compression
-SencilloDB supports Gzip compression to reduce disk usage:
-- **Integration**: Uses Node.js `zlib` streams piped to/from `bfj` streams.
-- **Transparent**: Compression is handled automatically during load and save operations if `compression: true` is enabled.
-- **Compatibility**: Works with Single File, Folder, and Sharding modes.
-
-### 14. Partitioning (Sharding)
-For very large collections, SencilloDB can split a single collection into multiple files:
-- **Sharding Strategy**: Data is partitioned based on the index value (e.g., `users/shard_A.json`, `users/shard_B.json`).
-- **Partial Loading**: Only the required shards are loaded into memory during a transaction.
-- **Metadata**: A `meta.json` file tracks collection-level statistics.
-- **Scalability**: Enables handling collections that are too large to fit in memory entirely, as long as individual shards fit.
-
-### 15. LRU Cache
-To manage memory usage when using Folder Persistence or Sharding:
-- **Eviction Policy**: Least Recently Used (LRU) items (collections or shards) are evicted from memory when `maxCacheSize` is reached.
-- **Dirty Check**: Modified items are automatically saved to disk before eviction.
-- **Granularity**: Caches entire collections in Folder Mode, or individual shards in Sharding Mode.
-
-## Data Structure
-The data is stored as a JSON object with the following hierarchy:
-```json
-{
-  "collectionName": {
-    "__stats": { "inserted": <count>, "total": <count> },
-    "indexName": [
-      { "_id": 1, ...data },
-      { "_id": 2, ...data }
-    ]
-  }
+  init(): void;
+  loadDatabase(): Promise<Database | undefined>;
+  loadCollection(name: string): Promise<Collection | undefined>;
+  loadShard(collection: string, index: string): Promise<any[] | undefined>;
+  listCollections(): Promise<string[]>;
+  listShards(collection: string): Promise<string[]>;
+  saveDatabase(db: Database, dirty: Set<string>): Promise<void>;
+  saveCollection(name: string, collection: Collection): Promise<void>;
+  saveShard(collection: string, index: string, data: any[]): Promise<void>;
+  removeCollection(name: string): Promise<void>;
+  removeShard(collection: string, index: string): Promise<void>;
 }
 ```
-- **Single File Mode**: All collections are in one root JSON object.
-- **Folder Mode**: Each file contains the JSON object for a single collection.
-- **Collection**: A logical grouping of data (e.g., "users").
-- **Index**: A subdivision within a collection (e.g., grouped by first letter of name). Default is "default".
-- **Documents**: Objects stored within an index array. Each document is assigned a unique auto-incrementing `_id`.
-- **Shards**: In Sharding Mode, indexes are stored in separate files (e.g., `collectionName/shard_indexName.json`).
 
-## Design Principles
-- **In-Memory Operations**: All reads and writes happen in memory for speed.
-- **Atomic Transactions**: Changes are persisted only after the transaction callback completes successfully.
-- **Flexibility**: Custom hooks allow integration with other storage backends (e.g., S3, other DBs).
-- **Simplicity**: No complex query language; uses JavaScript callbacks for filtering and sorting.
+`SingleFileAdapter` treats the store as one unit and ignores `dirty`. `FolderAdapter` is lazy and writes only what changed. `ShardedAdapter` extends it with a directory per collection.
+
+All file writes go through `persistence/io.ts`, which writes to a temp file and renames, and uses `stream/promises` `pipeline` for the gzip path so an error anywhere in `streamify → gzip → write` rejects instead of leaving a promise pending forever.
+
+## Data model
+
+A collection is a plain object: reserved `__`-prefixed metadata keys plus one array per index bucket.
+
+| Key | Purpose |
+| --- | --- |
+| `__stats` | `inserted` (highest id handed out) and `total` (live count) |
+| `__id_map` | `_id` → bucket, so any document is one lookup away |
+| `__secondary_indexes` | field → `{ unique, values, order }` |
+| `__ttls` | field → lifetime in seconds |
+
+`__secondary_indexes` keeps a sorted `order` array beside the value map, which is what lets `$gt`/`$lt` binary-search instead of scanning. Stores written before v0.7.0 used a flat `{ value: ids }` map and are upgraded in place on load.
+
+## Transaction lifecycle
+
+```
+transaction(cb)
+  └─ mutex.runExclusive
+       ├─ lock.acquire()                       (only with lock: true)
+       ├─ ensureLoaded()                       load + replay the AOF once
+       ├─ cb(tx)                               mutates the in-memory store
+       ├─ commit:
+       │    ├─ flushFileOps()                  queued deletes
+       │    ├─ appendAOF() or saveDB()         only if something changed
+       │    ├─ flushEvictions()                deferred LRU writes
+       │    └─ emitPending()                   buffered change events
+       └─ on throw → rollback: drop the cache, emit "rollback", rethrow
+```
+
+Three ordering decisions carry most of the weight:
+
+- **Evictions are deferred to after the commit.** Writing an evicted-but-dirty collection mid transaction would put half of a transaction on disk that no rollback could take back.
+- **File deletions are queued, not immediate.** A `dropCollection` in a transaction that later throws must not have already deleted the file.
+- **Events are buffered and emitted after the commit.** A listener never observes a write that was rolled back.
+
+Rollback drops the whole in-memory cache rather than trying to undo surgically. It is the heavier option, and the only one that is correct in every mode at once.
+
+## The append only log
+
+Entries are *resolved effects* (`{op:"create", collection, index, doc}`), never the instructions the caller passed. Instructions can contain functions — a dynamic `index`, a `sort`, a `callback` — and `JSON.stringify` drops those silently, which used to reorganise data on replay.
+
+Effects are also idempotent: a `create` replaces any document with the same `_id`, a `destroy` on a missing id is a no-op. That is what makes it safe for an evicted collection to be written to disk while its effects are still in the log — replaying over an already-applied prefix cannot duplicate anything.
+
+## Names in file paths
+
+Collection and index names are user input that ends up in paths and cache keys. `encodeSegment` percent-encodes them, which leaves ordinary names untouched (so old stores keep working) while making `../`, path separators and the `::` cache key delimiter impossible to express. Adapters own encoding; `db.ts` deals only in logical names.
+
+## Testing
+
+- `test/sencillo.test.ts` — the original suite, kept as the compatibility check.
+- `test/regressions.test.ts` — one test per bug fixed in 0.7.0, each failing against 0.6.0.
+- `test/features.test.ts` — the new API surface, plus a randomised operation mix run across all nine mode combinations asserting that what is on disk after a reopen equals what was in memory before.
+- `bench/bench.js` — insert/read/update/reopen timings and on-disk size per mode.

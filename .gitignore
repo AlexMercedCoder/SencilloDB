@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+
+# stores produced by tests, examples and benchmarks
+*.aof
+*.lock
+test_db*
+test_regressions/
+test_features/
+examples/tmp/
+bench/tmp/
+app*.json
+sencillo.json
+
+.DS_Store
+*.log

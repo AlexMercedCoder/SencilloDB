@@ -1,33 +1,50 @@
 # Compression
 
-SencilloDB supports Gzip compression for database files. This significantly reduces the disk space required to store your data, especially for text-heavy collections.
-
-## How it Works
-
-When compression is enabled, SencilloDB uses Node.js's built-in `zlib` module to compress data before writing it to disk and decompress it when reading.
-
-- **Single File Mode**: The main database file is compressed (e.g., `sencillo.json` becomes a Gzip binary).
-- **Folder Mode**: Each collection file is compressed individually and gets a `.gz` extension (e.g., `users.json.gz`).
-- **Sharding Mode**: Each shard file is compressed individually (e.g., `shard_groupA.json.gz`).
-
-## Configuration
-
-To enable compression, set the `compression` option to `true` in the `SencilloConfig`.
-
-```typescript
-import { SencilloDB } from "sencillodb";
-
-const db = new SencilloDB({
-  file: "./my-db.json",
-  compression: true // Enable Gzip compression
-});
+```javascript
+const db = new SencilloDB({ file: "./app.json", compression: true });
 ```
 
-## Performance Considerations
+Persisted files are gzipped. Nothing else about the API changes — data in memory and the documents you get back are unaffected.
 
-- **Pros**: Drastically reduced disk usage (often 5-10x smaller).
-- **Cons**: Slightly higher CPU usage during save/load operations due to compression/decompression overhead.
+## What it does to each mode
 
-## Migration
+| Mode | Files |
+| --- | --- |
+| Single file | `app.json` holds gzip data (the extension does not change) |
+| Folder | `users.json.gz` per collection |
+| Sharded | `shard_us.json.gz` per bucket; `meta.json` stays plain |
+| AOF | the log stays plain text so a torn tail can still be recovered |
 
-**Important**: If you have an existing uncompressed database, enabling `compression: true` will cause it to fail to load. You must start with a fresh database or manually migrate your data (e.g., by writing a script to load uncompressed and save compressed).
+Compressed stores are written and read as streams — the whole file is never held in memory as one string — and the same temp-file-and-rename applies, so a crash cannot leave a half written archive.
+
+## The trade-off
+
+Gzip usually shrinks JSON documents by roughly 5–10×, and costs CPU on every read and write. In single file mode that cost is paid on every commit for the whole store, which is why compression is most useful in folder or sharded mode, where only the touched files are rewritten.
+
+Run `npm run bench` to see the numbers on your data.
+
+## Turning it on for an existing store
+
+The flag must match how the files were written; there is no auto-detection. To convert:
+
+```javascript
+const plain = new SencilloDB({ folder: "./data" });
+const packed = new SencilloDB({ folder: "./data-gz", compression: true });
+
+await packed.import(await plain.export());
+```
+
+## Corrupt archives
+
+A truncated or damaged gzip file raises `CorruptDataError` on load rather than hanging:
+
+```javascript
+import { CorruptDataError } from "sencillodb";
+
+try {
+  await db.transaction((tx) => tx.find({ collection: "users", filter: {} }));
+} catch (error) {
+  if (error instanceof CorruptDataError) restoreFromBackup();
+  else throw error;
+}
+```

@@ -1,6 +1,6 @@
-import { SencilloDB, quickTx, createResourceManager } from "../index.js";
+import { SencilloDB, quickTx, createResourceManager } from "../dist/index.js";
 
-const db = new SencilloDB({ file: "./app3.json" });
+const db = new SencilloDB({ file: "./examples/tmp/app3.json" });
 
 const Friends = createResourceManager({
   schema: [

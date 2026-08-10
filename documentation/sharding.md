@@ -1,98 +1,96 @@
-# Partitioning (Sharding)
+# Sharding
 
-Partitioning (also known as Sharding) allows SencilloDB to split a single collection into multiple files based on the internal `index` buckets. This is the most powerful scalability feature, enabling partial loading of massive collections.
+Sharding gives each index bucket of a collection its own file, so a query that names a bucket reads only that file.
 
-## How it Works
-
-In standard **Folder Mode**, a collection is stored as a single file (e.g., `users.json`). If the `users` collection grows to 1GB, you have to load the entire 1GB into memory to access even a single record.
-
-With **Sharding**, the collection is stored as a **directory** containing multiple files:
-
-```
-/my-db-folder/
-  /users/
-    meta.json           # Stores stats, ID map, and secondary indexes
-    shard_default.json  # Stores data for "default" index
-    shard_groupA.json   # Stores data for "groupA" index
-    shard_groupB.json   # Stores data for "groupB" index
+```javascript
+const db = new SencilloDB({ folder: "./data", sharding: true });
 ```
 
-When you query the database using a specific index (e.g., `index: "groupA"`), SencilloDB **only loads `shard_groupA.json`**. The other shards remain on disk.
+Sharding requires `folder`; combining it with `file` throws a `ValidationError`.
 
-## Configuration
+## Layout
 
-Sharding requires **Folder Mode** to be enabled.
-
-```typescript
-import { SencilloDB } from "sencillodb";
-
-const db = new SencilloDB({
-  folder: "./data",
-  sharding: true // Enable partitioning
-});
+```
+data/
+  users/
+    meta.json            stats, id map, secondary indexes, TTL rules
+    shard_us.json
+    shard_jp.json
+  posts/
+    meta.json
+    shard_default.json
 ```
 
-## Usage
+`meta.json` is read whenever the collection is opened; it is small and deliberately never gzipped. Shard files load only when something touches them.
 
-To take full advantage of sharding, you should organize your data into logical buckets using the `index` property when creating data.
+Bucket names are percent-encoded on the way to the filesystem, so `a/b` becomes an ordinary file name and cannot escape the folder.
 
-### Creating Data in Shards
+## Writing into buckets
 
-```typescript
+```javascript
 await db.transaction(async (tx) => {
-  // Store US users in "us" shard
-  await tx.create({ 
-    collection: "users", 
-    index: "us", 
-    data: { name: "Alice", country: "US" } 
-  });
+  await tx.create({ collection: "users", index: "us", data: { name: "Alice" } });
 
-  // Store UK users in "uk" shard
-  await tx.create({ 
-    collection: "users", 
-    index: "uk", 
-    data: { name: "Bob", country: "UK" } 
+  await tx.createMany({
+    collection: "users",
+    index: (user) => user.country, // one bucket per country
+    data: [{ name: "Yuki", country: "jp" }, { name: "Ana", country: "es" }],
   });
 });
 ```
 
-### Querying Specific Shards
+## Reading
 
-This is where the performance gain happens. This query **only loads the "us" shard**:
+```javascript
+// one file read
+await tx.findMany({ collection: "users", index: "jp" });
 
-```typescript
-const usUsers = await db.transaction(async (tx) => {
-  return await tx.findMany({ 
-    collection: "users", 
-    index: "us", // Explicitly target the shard
-    filter: { name: "Alice" } 
-  });
+// every shard is loaded
+await tx.findMany({ collection: "users", filter: { active: true } });
+
+// one file read: the id map says which bucket holds _id 7
+await tx.find({ collection: "users", filter: { _id: 7 } });
+```
+
+Lookups by `_id`, and lookups through a secondary index, go straight to the right shard through the collection's id map — including when that shard is not loaded yet.
+
+## Moving a document between shards
+
+```javascript
+await tx.update({
+  collection: "users",
+  _id: 7,
+  $set: { country: "jp" },
+  index: { current: "us", new: (user) => user.country },
 });
 ```
 
-### Cross-Shard Queries
+The document is removed from the old bucket, added to the new one, and the id map and secondary indexes follow.
 
-If you do not specify an `index`, SencilloDB will scan **all shards**. This is slower but ensures you find the data regardless of where it is stored.
+## Dropping and rewriting
 
-```typescript
-// Scans "shard_us.json", "shard_uk.json", etc.
-const allAlices = await db.transaction(async (tx) => {
-  return await tx.findMany({ 
-    collection: "users", 
-    filter: { name: "Alice" } 
-  });
-});
+```javascript
+await tx.dropIndex({ collection: "users", index: "us" });
 ```
 
-## Metadata
+This removes the bucket, its documents, their id map and secondary index entries, **and the `shard_us.json` file**. (Before v0.7.0 the file survived, and the next full scan reloaded the deleted documents.)
 
-Each sharded collection has a `meta.json` file. This file is always loaded when the collection is accessed. It contains:
-- **Statistics**: Total count, inserted count.
-- **ID Map**: Maps `_id` to the specific shard index (allowing O(1) lookups by ID without scanning).
-- **Secondary Indexes**: Global indexes that span all shards.
+```javascript
+await tx.rewriteCollection({ collection: "users", index: (user) => user.country });
+```
 
-## Combination with Other Features
+A rewrite re-buckets everything and deletes any shard file that no longer has a bucket. Secondary indexes and TTL rules are preserved and rebuilt.
 
-Sharding works seamlessly with:
-- **Compression**: Shard files will be compressed (e.g., `shard_us.json.gz`).
-- **Stream Processing**: Shards are loaded and saved using streams.
+## Choosing bucket keys
+
+- Aim for a handful to a few hundred buckets. One per document means one file per document.
+- Bucket on what you filter by: country, tenant, month, first letter.
+- Very uneven buckets are fine as long as the big one is not read on every request.
+
+## With compression and the cache
+
+```javascript
+new SencilloDB({ folder: "./data", sharding: true, compression: true, maxCacheSize: 10 });
+```
+
+Shard files become `shard_us.json.gz`; `meta.json` stays plain. `maxCacheSize` counts collections and shards together — see [LRU Cache](./lru_cache.md).

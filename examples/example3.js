@@ -1,6 +1,6 @@
-import { SencilloDB, quickTx } from "../index.js";
+import { SencilloDB, quickTx } from "../dist/index.js";
 
-const db = new SencilloDB({ file: "./app3.json" });
+const db = new SencilloDB({ file: "./examples/tmp/app3.json" });
 
 const qtx = quickTx(db)
 

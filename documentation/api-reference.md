@@ -1,149 +1,186 @@
 # API Reference
 
-## SencilloDB Class
+- [`new SencilloDB(config)`](#new-sencillodbconfig)
+- [Database methods](#database-methods)
+- [Transaction methods](#transaction-methods)
+- [The instructions object](#the-instructions-object)
+- [`quickTx`](#quicktxdb)
+- [`createResourceManager`](#createresourcemanagerconfig)
+- [Errors](#errors)
+- [Events](#events)
 
-### `new SencilloDB(config)`
-Creates a new database instance.
-- **config** (Object):
-  - `file` (String, optional): Path to the single JSON file (default: `./sencillo.json`).
-  - `folder` (String, optional): Path to the folder for storing collections as separate files.
-  - `loadHook` (Function, optional): Async function to load data string.
-  - `saveHook` (Function, optional): Async function to save data string.
-  - `aof` (Boolean, optional): Enable Append-Only File persistence (default: `false`).
+## `new SencilloDB(config)`
 
-## Transaction Methods
+Every field is optional.
 
-All transaction methods are asynchronous and return a `Promise`. These methods are available on the `tx` object passed to the `transaction` callback.
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `file` | string | `"./sencillo.json"` | Single file mode. Parent folders are created if needed. |
+| `folder` | string | — | Folder mode: one file per collection, loaded on demand. |
+| `sharding` | boolean | `false` | Folder mode only: one file per index bucket. |
+| `compression` | boolean | `false` | gzip the persisted files. |
+| `aof` | boolean | `false` | Append writes to a log instead of rewriting the store. |
+| `appendfsync` | `"always" \| "everysec" \| "no"` | `"everysec"` | How aggressively the log is flushed to disk. |
+| `maxCacheSize` | number | `0` | Collections/shards kept in memory. `0` means no limit. |
+| `clone` | boolean | `true` | Return deep copies instead of live references. |
+| `lock` | boolean \| `{ staleMs, timeoutMs, retryMs }` | `false` | Advisory cross process lock file. |
+| `loadHook` | `() => Promise<string>` | — | Single file mode: load the store from somewhere else. |
+| `saveHook` | `(json: string) => Promise<void>` | — | Single file mode: save the store somewhere else. |
+| `debug` | boolean | `false` | Also print internal warnings to stderr. |
 
-### `async tx.create(instructions)`
-Creates a single document.
-- **instructions**:
-  - `data` (Object): The data to insert.
-  - `collection` (String): Collection name (default: "default").
-  - `index` (String | Function): Index name or function to derive index from data (default: "default").
-- **Returns**: Promise resolving to the created document with `_id`.
+Rejected combinations throw a `ValidationError`: `sharding` without `folder`, `file` together with `folder`, and hooks together with `folder`.
 
-### `async db.transaction(callback)`
-Executes a transaction.
-- `callback` (Function): An async function that receives a `Transaction` object.
-- **Returns**: Promise resolving to the return value of the callback.
+## Database methods
 
-### `async db.compact()`
-Compacts the AOF log into the main JSON file. Only relevant if `aof: true`.
+### `db.transaction(callback)`
+Runs `callback(tx)` and commits when it returns. Resolves to the callback's return value. If the callback throws, every change is discarded and the error is re-thrown.
 
-### `async tx.update(instructions)`
-Updates an existing document.
-- **instructions**:
-  - `_id` (Number): ID of the document to update.
-  - `data` (Object): New data (replaces existing).
-  - `collection` (String): Collection name.
-  - `index` (String | Object): Current index. To move to a new index, pass `{ current: "oldIndex", new: "newIndex" }`.
-- **Returns**: Promise resolving to the updated document.
+### `db.compact()`
+Folds the append only log back into the store and deletes the log. Also purges expired documents. Safe to call in any mode.
 
-### `async tx.destroy(instructions)`
-Removes a document.
-- **instructions**:
-  - `_id` (Number): ID of the document to remove.
-  - `collection` (String): Collection name.
-  - `index` (String): Index name.
-- **Returns**: Promise resolving to the removed document.
+### `db.close()`
+Writes anything still pending and drops the in-memory cache. The instance stays usable — the next transaction reloads from disk.
 
-### `async tx.find(instructions)`
-Finds the first document matching a condition.
-- **instructions**:
-  - `callback` (Function, optional): `(item) => boolean`.
-  - `filter` (Object, optional): Query object with operators.
-  - `collection` (String): Collection name.
-  - `index` (String, optional): Specific index to search.
-  - `populate` (Array, optional): Array of population rules.
-- **Returns**: Promise resolving to the found document or `undefined`.
+### `db.export()`
+Loads every collection (and every shard) and resolves to a plain object copy of the whole store.
 
-### `async tx.findMany(instructions)`
-Finds all documents matching a condition.
-- **instructions**:
-  - `callback` (Function, optional): `(item) => boolean`.
-  - `filter` (Object, optional): Query object with operators.
-  - `collection` (String): Collection name.
-  - `index` (String, optional): Specific index to search.
-  - `sort` (Function, optional): Sort function `(a, b) => number`.
-  - `populate` (Array, optional): Array of population rules.
-- **Returns**: Promise resolving to an array of found documents.
+### `db.import(data, options?)`
+Replaces the store with `data`. With `{ merge: true }`, existing collections are kept and merged rather than removed. The result is written straight through and the log is reset.
 
-### `async tx.createMany(instructions)`
-Creates multiple documents.
-- **instructions**:
-  - `data` (Array): Array of objects to insert.
-  - `collection` (String): Collection name.
-  - `index` (String | Function): Index name or function.
-- **Returns**: Promise resolving to an array of created documents.
+### `db.snapshot(path)`
+Writes `export()` to `path`. Gzipped when the path ends in `.gz`.
 
-### `async tx.dropCollection(instructions)`
-Deletes an entire collection.
-- **instructions**:
-  - `collection` (String): Collection to drop.
-- **Returns**: Promise<void>.
+### `db.migrate(migrations)`
+Runs any migration whose `version` has not been recorded yet, in ascending version order, each inside its own transaction. Applied versions are stored in the `__migrations` collection. Resolves to the list of versions applied by this call.
 
-### `async tx.dropIndex(instructions)`
-Deletes a specific index.
-- **instructions**:
-  - `collection` (String): Collection name.
-  - `index` (String): Index to drop.
-- **Returns**: Promise<void>.
-
-### `async tx.ensureIndex(instructions)`
-Creates a secondary index.
-- **instructions**:
-  - `collection` (String): Collection name.
-  - `field` (String): Field to index.
-- **Returns**: Promise<void>.
-
-### `async tx.rewriteCollection(instructions)`
-Re-indexes and sorts a collection. Useful if you change your indexing strategy.
-- **instructions**:
-  - `collection` (String): Collection to rewrite.
-  - `index` (String | Function): New index strategy.
-  - `sort` (Function): Sort function for re-ordering.
-- **Returns**: Promise<void>.
-
-## Query Operators
-
-You can use a `filter` object in `find` and `findMany` instead of a callback. Supported operators:
-
-- **Comparison**: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`
-- **Array**: `$in`, `$nin`
-- **Evaluation**: `$regex`
-
-Example:
 ```javascript
-await tx.findMany({
+await db.migrate([
+  { version: 1, name: "seed", up: async (tx) => { await tx.create({ collection: "users", data: { name: "root" } }); } },
+  { version: 2, name: "add-role", up: async (tx) => { await tx.updateMany({ collection: "users", filter: {}, $set: { role: "member" } }); } },
+]);
+```
+
+A migration that throws is not recorded, so it runs again next time.
+
+`SencilloDB` extends `EventEmitter`; see [Events](#events).
+
+## Transaction methods
+
+All are asynchronous and take a single [instructions](#the-instructions-object) object.
+
+| Method | Returns | Notes |
+| --- | --- | --- |
+| `tx.create` | the created document | Needs `data`. |
+| `tx.createMany` | array of created documents | `data` must be an array. `index` may be a function. |
+| `tx.update` | the updated document | Needs `_id` or `filter`, and `data` or an update operator. |
+| `tx.updateMany` | array of updated documents | Applies the same patch to every match. |
+| `tx.destroy` | the removed document | Needs `_id` or `filter`. |
+| `tx.destroyMany` | array of removed documents | Removes every match. |
+| `tx.find` | the first match or `undefined` | |
+| `tx.findMany` | array of matches | Honours `sort`, `skip`, `limit`, `populate`. |
+| `tx.count` | number | Same matching rules as `findMany`. |
+| `tx.dropCollection` | `void` | Deletes the collection and its files. |
+| `tx.dropIndex` | `void` | Deletes one index bucket, its documents and (in sharded mode) its file. |
+| `tx.rewriteCollection` | `void` | Rebuilds the collection: renumbers ids, re-sorts, re-buckets. Secondary indexes and TTL rules are preserved. |
+| `tx.ensureIndex` | `void` | `{ collection, field, unique? }`. Builds the index over existing documents. |
+| `tx.dropSecondaryIndex` | `void` | `{ collection, field }`. |
+| `tx.ensureTTL` | `void` | `{ collection, field, seconds }`. |
+
+### `tx.update` in detail
+
+```javascript
+// full replacement (fields not present are dropped)
+await tx.update({ collection: "users", _id: 1, data: { name: "Alice", age: 31 } });
+
+// partial patch
+await tx.update({ collection: "users", _id: 1, $set: { age: 31 } });
+await tx.update({ collection: "users", _id: 1, $inc: { visits: 1 } });
+await tx.update({ collection: "users", _id: 1, $unset: ["temporary"] });
+
+// by filter, creating the document when nothing matches
+await tx.update({
+  collection: "settings",
+  filter: { key: "theme" },
+  $set: { value: "dark" },
+  upsert: true,
+});
+```
+
+`$set` and `$unset` accept dot paths (`"profile.theme"`). Update operators are applied on top of `data` when both are given.
+
+## The instructions object
+
+| Field | Used by | Meaning |
+| --- | --- | --- |
+| `collection` | all | Collection name. Defaults to `"default"`. |
+| `index` | all | Index bucket. A string, a `(document) => string` function (create/createMany/update), or `{ current, new }` to move a document. For reads it restricts the search to one bucket. |
+| `data` | create, createMany, update | The document (or array of documents). |
+| `_id` | update, destroy | Target document id. |
+| `filter` | reads, update, destroy, *Many | Query object — see [Querying](./querying.md). |
+| `callback` | reads | `(document) => boolean`, combined with `filter` via AND. |
+| `sort` | findMany, rewriteCollection | `Array.sort` comparator. Defaults to ascending `_id`. |
+| `limit` / `skip` | findMany | Pagination, applied after sorting. |
+| `populate` | find, findMany | `[{ field, collection, targetField? }]`. `targetField` defaults to `_id`. |
+| `$set` / `$inc` / `$unset` | update, updateMany | Partial update operators. |
+| `upsert` | update | Create the document when nothing matches. |
+
+## `quickTx(db)`
+
+Wraps a single operation in its own transaction:
+
+```javascript
+import { quickTx } from "sencillodb";
+
+const qtx = quickTx(db);
+const user = await qtx("create", { collection: "users", data: { name: "Alice" } });
+```
+
+## `createResourceManager(config)`
+
+A schema-validating, hook-aware wrapper around one collection. See [Schemas and Resource Managers](./schemas.md).
+
+```javascript
+const User = createResourceManager({
+  db,
   collection: "users",
-  filter: { age: { $gt: 18 }, role: { $in: ["admin", "editor"] } }
-})
+  index: (user) => user.country,
+  schema: { name: String, age: { type: Number, required: false, default: 0 } },
+  hooks: { beforeCreate: (data) => ({ ...data, createdAt: new Date().toISOString() }) },
+});
+
+await User.create({ data: { name: "Alice" } });
+await User.findMany({ filter: { age: { $gte: 18 } } });
 ```
 
-## Relations & Population
+Returned object: `schema`, `validate(document)`, `errors(document)`, `withDefaults(document)`, `execute(operation, instructions)` and shorthands `create`, `createMany`, `update`, `updateMany`, `destroy`, `destroyMany`, `find`, `findMany`, `count`.
 
-You can populate related documents using the `populate` option in `find` and `findMany`.
+## Errors
+
+All extend `SencilloDBError`, which extends `Error`.
+
+| Error | Thrown when |
+| --- | --- |
+| `ValidationError` | Bad instructions, bad config, or a schema violation. |
+| `CollectionNotFoundError` | The collection does not exist. |
+| `IndexNotFoundError` | The index bucket does not exist. |
+| `DocumentNotFoundError` | No document matched the `_id` or filter. |
+| `UniqueConstraintError` | A write would duplicate a value on a unique index. |
+| `CorruptDataError` | A store file exists but could not be read. |
+| `LockError` | The advisory lock could not be acquired before the timeout. |
+| `DatabaseNotLoadedError` | An operation was used outside a transaction before any load. |
+
+## Events
 
 ```javascript
-await tx.findMany({
-  collection: "posts",
-  callback: () => true,
-  populate: [
-    { field: "authorId", collection: "users" }
-  ]
-})
+db.on("create", ({ collection, index, _id, doc }) => { /* … */ });
 ```
-- `field`: The property in the current document containing the reference ID.
-- `collection`: The target collection to search in.
-- `targetField` (Optional): The field in the target collection to match against (defaults to `_id`).
 
-## Error Handling
-
-SencilloDB throws the following errors:
-
-- `CollectionNotFoundError`: When a collection does not exist.
-- `IndexNotFoundError`: When an index does not exist.
-- `DocumentNotFoundError`: When a document ID is not found.
-- `ValidationError`: When input data is invalid.
-- `DatabaseNotLoadedError`: When the database is not loaded.
+| Event | Payload | Fires |
+| --- | --- | --- |
+| `create`, `update`, `destroy` | `{ collection, index, _id, doc }` | After the transaction commits |
+| `dropCollection`, `dropIndex`, `rewriteCollection` | `{ collection, index? }` | After commit |
+| `ensureIndex`, `dropSecondaryIndex`, `ensureTTL` | `{ collection }` | After commit |
+| `expire` | `{ collection, index, _id, doc }` | During `compact()` |
+| `commit` | array of the events just emitted | After commit |
+| `rollback` | `{ error }` | After a failed transaction |
+| `warning` | `{ message, detail }` | On a recoverable problem, e.g. an unreadable log line |

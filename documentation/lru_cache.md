@@ -1,54 +1,60 @@
-# LRU Cache for Collections
+# LRU Cache
 
-SencilloDB implements a Least Recently Used (LRU) cache to manage memory usage when working with large datasets, especially when using **Folder Persistence** or **Sharding**.
+Folder and sharded modes load data on demand and, by default, keep everything they have touched in memory. `maxCacheSize` puts a ceiling on that:
 
-## Overview
-
-When `maxCacheSize` is configured, SencilloDB limits the number of collections (or shards) kept in memory. When the limit is reached, the least recently used item is evicted from memory.
-
-- **Dirty Items**: If an item to be evicted has unsaved changes, it is automatically saved to disk before eviction.
-- **Granularity**:
-  - In **Folder Mode**, the unit of caching is a **Collection**.
-  - In **Sharding Mode**, the unit of caching is a **Shard** (e.g., `users::groupA`). The collection metadata is also cached as a separate item.
-
-## Configuration
-
-Enable LRU cache by passing `maxCacheSize` to the constructor:
-
-```typescript
+```javascript
 const db = new SencilloDB({
   folder: "./data",
-  maxCacheSize: 100 // Keep at most 100 collections/shards in memory
+  sharding: true,
+  maxCacheSize: 20, // at most 20 collections/shards resident
 });
 ```
 
-- `maxCacheSize`: The maximum number of items to keep in memory. Defaults to `0` (unlimited).
+`0` (the default) means no limit.
 
-## How it Works
+## What counts as an entry
 
-1.  **Access**: Every time you access a collection or shard (e.g., `find`, `create`, `update`), it is marked as "most recently used".
-2.  **Eviction**: If loading a new item causes the cache size to exceed `maxCacheSize`, the least recently used item is removed from memory.
-3.  **Persistence**: Evicted items are saved to disk if they have been modified.
+- In folder mode, one entry per loaded collection.
+- In sharded mode, one entry per loaded collection *and* one per loaded shard.
 
-## Example
+Every access moves an entry to the front. When the count goes over the limit, the least recently used entries are selected to leave.
 
-```typescript
-const db = new SencilloDB({ folder: "./db", maxCacheSize: 2 });
+## Eviction happens after the commit
 
-// Load/Create 3 collections
-await db.create({ collection: "A", data: { val: 1 } });
-await db.create({ collection: "B", data: { val: 2 } });
-// Cache: [A, B]
+Selected entries are not dropped immediately. They are queued and processed once the transaction commits:
 
-await db.create({ collection: "C", data: { val: 3 } });
-// Cache: [B, C]. Collection A is evicted (and saved).
+1. If the collection has unsaved changes, it is written to disk.
+2. It is removed from memory.
 
-// Accessing A again will reload it from disk
-const docs = await db.find({ collection: "A", filter: {} });
-// Cache: [C, A]. Collection B is evicted.
+Doing this during a transaction would write a dirty, uncommitted collection to disk — and a later rollback could not take it back. Deferring keeps a failed transaction from leaving anything behind:
+
+```javascript
+const db = new SencilloDB({ folder: "./data", maxCacheSize: 1 });
+
+await db.transaction(async (tx) => {
+  await tx.create({ collection: "col1", data: { name: "uncommitted" } });
+  await tx.create({ collection: "col2", data: { name: "also uncommitted" } }); // col1 is now over the limit
+  throw new Error("boom");
+}).catch(() => {});
+
+// neither col1.json nor col2.json exists
 ```
 
-## Benefits
+The trade-off is that a single transaction touching more collections than `maxCacheSize` holds them all until it finishes. The limit bounds steady-state memory, not the peak inside one transaction.
 
-- **Memory Efficiency**: Allows working with datasets larger than available RAM.
-- **Performance**: Keeps frequently accessed data in memory for fast operations.
+An entry queued for eviction that gets touched again before the commit stays resident.
+
+## Choosing a size
+
+Start from how much you are willing to hold: a collection or shard costs roughly its file size in memory, usually a bit more once parsed. A limit that is too low turns repeated access into repeated disk reads; a limit around your working set is right.
+
+```javascript
+// large sharded store, only a few buckets hot at a time
+new SencilloDB({ folder: "./data", sharding: true, maxCacheSize: 10 });
+```
+
+Single file mode ignores `maxCacheSize` — the whole store is one unit and always resident.
+
+## Interaction with the append only log
+
+With `aof: true`, evicting a collection with unsaved changes writes it out even though a `compact()` has not happened. That is safe: logged effects are idempotent, so replaying a log over a store that already contains some of them does not duplicate anything.

@@ -1,99 +1,111 @@
 # Advanced Usage
 
-## Quick Transactions (`quickTx`)
+## Quick transactions
 
-For simple, single-operation transactions, you can use `quickTx` to avoid writing a full callback.
+For a single operation, skip the callback:
 
 ```javascript
 import { SencilloDB, quickTx } from "sencillodb";
 
-const db = new SencilloDB();
+const db = new SencilloDB({ file: "./app.json" });
 const qtx = quickTx(db);
 
-// Execute a single operation
-await qtx("create", {
-  data: { name: "Bob" },
-  collection: "users"
-});
+await qtx("create", { collection: "users", data: { name: "Bob" } });
+const bob = await qtx("find", { collection: "users", filter: { name: "Bob" } });
 ```
 
-## Resource Manager
+Each call is still its own transaction — batch related writes in a real transaction so they commit together.
 
-`createResourceManager` allows you to enforce schemas and simplify interactions with a specific collection.
+## Resource managers
+
+`createResourceManager` binds a schema, hooks and a default index rule to one collection. See [Schemas and Resource Managers](./schemas.md).
+
+## Bulk operations
 
 ```javascript
-import { SencilloDB, createResourceManager } from "sencillodb";
-
-const db = new SencilloDB();
-
-const User = createResourceManager({
-  db,
-  collection: "users",
-  schema: [
-    ["name", String],
-    ["age", Number]
-  ],
-  index: (user) => user.age >= 18 ? "adult" : "minor"
-});
-
-// Validates data against schema before insertion
-await User.execute("create", {
-  data: { name: "Charlie", age: 25 }
+await db.transaction(async (tx) => {
+  await tx.updateMany({ collection: "orders", filter: { status: "pending" }, $set: { status: "cancelled" } });
+  await tx.destroyMany({ collection: "sessions", filter: { lastSeen: { $lt: cutoff } } });
 });
 ```
 
-## AOF Persistence
+Both resolve to the affected documents, so you can log or forward them.
 
-Enable AOF for better write performance.
+## Upsert
 
 ```javascript
-const db = new SencilloDB({ 
-  file: "./data.json", 
-  aof: true 
-});
-
-// Writes are fast (appended to data.json.aof)
-await db.transaction(async tx => {
-  await tx.create({ collection: "logs", data: { msg: "Hello" } });
-});
-
-// Periodically compact the log
-setInterval(async () => {
-  await db.compact();
-}, 60000); // Every minute
-```
-
-## Collection-Level Persistence (Lazy Loading)
-
-For handling larger datasets, use the `folder` option. This stores each collection in its own file and loads them on demand.
-
-```javascript
-const db = new SencilloDB({ 
-  folder: "./my_db_folder" 
-});
-
-// Collections are loaded only when accessed
-await db.transaction(async tx => {
-  // Loads 'users.json' (if exists), modifies it, and saves it back.
-  await tx.create({ collection: "users", data: { name: "Dave" } });
-  
-  // 'products.json' is NOT loaded or touched.
+await tx.update({
+  collection: "settings",
+  filter: { key: "theme" },
+  $set: { value: "dark" },
+  upsert: true,
 });
 ```
 
-## Custom Storage Hooks
+When nothing matches, the equality parts of the filter plus the `$set` fields become the new document.
 
-You can override the default file system storage by providing `loadHook` and `saveHook` in the constructor. This is useful for saving data to S3, a remote database, or local storage in a browser.
+## Custom load and save
+
+Single file mode can live somewhere other than the local disk:
 
 ```javascript
 const db = new SencilloDB({
-  loadHook: async () => {
-    // Return JSON string from custom source
-    return await fetchFromMyDatabase();
-  },
-  saveHook: async (jsonString) => {
-    // Save JSON string to custom destination
-    await saveToMyDatabase(jsonString);
-  }
+  loadHook: async () => (await redis.get("store")) ?? "{}",
+  saveHook: async (json) => { await redis.set("store", json); },
 });
+```
+
+The hooks replace file reads and writes entirely. They are not supported in folder mode, where the layout is the point.
+
+## Live references
+
+By default every returned document is a deep copy. If you are streaming a very large result set and never mutate what you read, you can turn that off:
+
+```javascript
+const db = new SencilloDB({ file: "./app.json", clone: false });
+```
+
+Now `find`/`findMany` hand back references into the in-memory store. Mutating one changes the store without going through a transaction — nothing is persisted, and secondary indexes silently drift out of sync. Treat results as read-only.
+
+## Reacting to changes
+
+```javascript
+db.on("create", ({ collection, doc }) => cache.invalidate(collection));
+```
+
+See [Events and Hooks](./events-and-hooks.md).
+
+## Housekeeping
+
+```javascript
+await db.compact();   // fold the append only log back in, purge expired documents
+await db.close();     // flush and drop the in-memory cache
+```
+
+`close()` does not make the instance unusable — the next transaction reloads from disk. It is the right thing to call on shutdown, and useful in tests between cases.
+
+## Error handling
+
+```javascript
+import { UniqueConstraintError, DocumentNotFoundError } from "sencillodb";
+
+try {
+  await db.transaction((tx) => tx.create({ collection: "users", data: { email } }));
+} catch (error) {
+  if (error instanceof UniqueConstraintError) return respond(409);
+  if (error instanceof DocumentNotFoundError) return respond(404);
+  throw error;
+}
+```
+
+Every error extends `SencilloDBError`, which extends `Error` — full stack traces, and `instanceof` works.
+
+## Escape hatch
+
+If you need something the API does not cover, `export()` gives you the whole store as a plain object and `import()` puts a modified copy back:
+
+```javascript
+const dump = await db.export();
+for (const doc of dump.users.default) doc.migrated = true;
+await db.import(dump);
 ```
