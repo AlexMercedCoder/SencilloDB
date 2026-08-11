@@ -8,6 +8,12 @@ npm install sencillodb
 
 SencilloDB is written in TypeScript and ships its own type definitions. It is ESM only and requires Node 18 or newer.
 
+## Should you use it?
+
+Use SencilloDB when your Node app wants durable local JSON data with transactions, indexes and migrations, but you do not want to run a database server. It is a strong fit for CLIs, desktop apps, prototypes, small internal tools, build caches, bots and tests.
+
+Reach for a server database instead when you need many high-frequency writers, complex joins or analytics, replication, remote sync, database-enforced permissions, or storage on an unreliable network filesystem. The longer decision guide is [Use Cases and Limits](./use-cases-and-limits.md).
+
 ## Your first store
 
 ```javascript
@@ -86,9 +92,27 @@ const alice = await db.transaction((tx) =>
 
 See [Persistence Modes](./persistence.md) for the trade-offs.
 
+## A practical first setup
+
+Start with one file unless you already know why you need another layout:
+
+```javascript
+const db = new SencilloDB({
+  file: "./data/app.json",
+  aof: true,
+});
+```
+
+That gives you the simplest file layout plus cheap append-only commits. Add `lock: true` only if more than one process can write to the same store. Run `compact()` occasionally so the append only log does not grow forever:
+
+```javascript
+await db.compact();
+```
+
 ## Next steps
 
 - [Core Concepts](./core-concepts.md) — collections, index buckets, transactions
+- [Use Cases and Limits](./use-cases-and-limits.md) — where SencilloDB fits
 - [Querying](./querying.md) — operators, sorting, pagination, relations
 - [Indexes, Unique Constraints and TTL](./indexes.md)
 - [API Reference](./api-reference.md)

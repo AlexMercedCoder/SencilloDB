@@ -1,5 +1,7 @@
 # Advanced Usage
 
+For guidance on whether these features fit your workload, start with [Use Cases and Limits](./use-cases-and-limits.md). This page is about API patterns once SencilloDB is the right tool.
+
 ## Quick transactions
 
 For a single operation, skip the callback:
@@ -83,6 +85,8 @@ await db.close();     // flush and drop the in-memory cache
 ```
 
 `close()` does not make the instance unusable — the next transaction reloads from disk. It is the right thing to call on shutdown, and useful in tests between cases.
+
+If `aof: true`, compact based on log size or time. If TTL is active on high-turnover collections, compact regularly even without AOF so expired documents are removed from disk.
 
 ## Error handling
 

@@ -31,6 +31,8 @@ TypeScript types ship with the package; the API is ESM only and needs Node 18+.
 
 SencilloDB sits between "a JSON file I read and write myself" and a real database. You get transactions, indexes, queries and relations over plain JSON files that stay readable in an editor — good for CLIs, prototypes, desktop apps, small services, tests and anything where running Postgres is more machinery than the job deserves.
 
+It is best when you want local durability, simple deployment and a document-shaped API inside one Node process. It is not trying to replace Postgres, SQLite or MongoDB for high-write multi-user systems, analytics, replication, access control or complex joins. See [Use Cases and Limits](./documentation/use-cases-and-limits.md) for the decision guide.
+
 ## What it does
 
 | | |
@@ -43,6 +45,14 @@ SencilloDB sits between "a JSON file I read and write myself" and a real databas
 | **Relations** | `populate` resolves foreign keys against another collection. |
 | **Durability** | Atomic temp-file-and-rename writes, an optional append only log with an `appendfsync` policy, and an advisory cross process lock. |
 | **Operations** | `export`/`import`/`snapshot`, versioned `migrate`, TTL expiry, change events, gzip compression, an LRU cache with a memory ceiling. |
+
+## Good fits
+
+- CLI tools that need durable local state without a setup step.
+- Electron, Tauri and other desktop apps where the database lives next to the app.
+- Prototypes, demos and small internal tools that may outgrow plain JSON but do not need a server database yet.
+- Test fixtures and integration tests that should exercise persistence without booting infrastructure.
+- Small bots, automation scripts and build tools with one writer process and predictable data sizes.
 
 ## Configuration
 
@@ -68,6 +78,7 @@ new SencilloDB({
 ## Documentation
 
 - [Getting Started](./documentation/getting-started.md)
+- [Use Cases and Limits](./documentation/use-cases-and-limits.md) — when SencilloDB is the right tool, and when it is not
 - [Core Concepts](./documentation/core-concepts.md) — collections, index buckets, transactions
 - [API Reference](./documentation/api-reference.md)
 - [Querying](./documentation/querying.md) — operators, sorting, pagination, populate

@@ -90,3 +90,14 @@ See [LRU Cache](./lru_cache.md).
 | Easy to inspect | very | yes | less so |
 
 You can move between modes at any time with `export()` and `import()` — see [Backups and Migrations](./migrations-and-backups.md).
+
+## Practical recommendations
+
+- Start with **single file** for CLIs, tests, prototypes and small app state. It has the fewest moving parts and the clearest crash behaviour.
+- Move to **folder mode** when collections have different access patterns and rewriting the whole store becomes wasteful.
+- Move to **sharded mode** only when you have a natural bucket key and most reads can pass `index`. Without an index restriction, a sharded query still has to load every bucket.
+- Add **AOF** when write frequency makes full rewrites expensive. Plan a compaction schedule because the log becomes part of the live store.
+- Add **compression** for large mostly-read stores where smaller files matter more than CPU.
+- Add **lock** when more than one process can write. Prefer one writer process when you control the architecture.
+
+See [Use Cases and Limits](./use-cases-and-limits.md) for workload guidance.

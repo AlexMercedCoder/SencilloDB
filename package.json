@@ -28,7 +28,10 @@
   "files": [
     "dist",
     "LICENSE",
-    "readme.md"
+    "readme.md",
+    "CHANGELOG.md",
+    "architecture.md",
+    "documentation"
   ],
   "repository": {
     "type": "git",
