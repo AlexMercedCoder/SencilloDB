@@ -42,7 +42,9 @@ export class DatabaseNotLoadedError extends SencilloDBError {
 
 export class UniqueConstraintError extends SencilloDBError {
   constructor(collection: string, field: string, value: unknown) {
-    super(`Unique constraint violated on ${collection}.${field}: '${String(value)}' already exists`);
+    super(
+      `Unique constraint violated on ${collection}.${field}: '${String(value)}' already exists`,
+    );
     this.name = "UniqueConstraintError";
   }
 }
@@ -51,7 +53,7 @@ export class CorruptDataError extends SencilloDBError {
   constructor(file: string, cause?: unknown) {
     super(
       `'${file}' exists and does not contain valid data, fix the file or delete it to start a new store` +
-        (cause instanceof Error ? ` (${cause.message})` : "")
+        (cause instanceof Error ? ` (${cause.message})` : ""),
     );
     this.name = "CorruptDataError";
     if (cause !== undefined) (this as any).cause = cause;
@@ -60,7 +62,9 @@ export class CorruptDataError extends SencilloDBError {
 
 export class LockError extends SencilloDBError {
   constructor(file: string) {
-    super(`Could not acquire the lock at '${file}' — another process is holding it`);
+    super(
+      `Could not acquire the lock at '${file}' — another process is holding it`,
+    );
     this.name = "LockError";
   }
 }

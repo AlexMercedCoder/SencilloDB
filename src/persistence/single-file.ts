@@ -21,7 +21,7 @@ export class SingleFileAdapter implements StorageAdapter {
     file: string,
     compression: boolean,
     loadHook?: () => Promise<string>,
-    saveHook?: (json: string) => Promise<void>
+    saveHook?: (json: string) => Promise<void>,
   ) {
     this.#file = file;
     this.#compression = compression;
@@ -47,7 +47,10 @@ export class SingleFileAdapter implements StorageAdapter {
     return undefined;
   }
 
-  async loadShard(_collection: string, _index: string): Promise<any[] | undefined> {
+  async loadShard(
+    _collection: string,
+    _index: string,
+  ): Promise<any[] | undefined> {
     return undefined;
   }
 
@@ -59,7 +62,11 @@ export class SingleFileAdapter implements StorageAdapter {
     return [];
   }
 
-  async saveDatabase(db: Database): Promise<void> {
+  async saveDatabase(
+    db: Database,
+    _dirty?: Set<string>,
+    _dirtyShards?: Map<string, Set<string>>,
+  ): Promise<void> {
     if (this.#saveHook) {
       await this.#saveHook(JSON.stringify(db));
       return;
@@ -67,11 +74,19 @@ export class SingleFileAdapter implements StorageAdapter {
     await writeJson(this.#file, db, this.#compression);
   }
 
-  async saveCollection(_name: string, _collection: Collection): Promise<void> {
+  async saveCollection(
+    _name: string,
+    _collection: Collection,
+    _dirtyShards?: Set<string>,
+  ): Promise<void> {
     /* single file mode always writes the whole store */
   }
 
-  async saveShard(_collection: string, _index: string, _data: any[]): Promise<void> {
+  async saveShard(
+    _collection: string,
+    _index: string,
+    _data: any[],
+  ): Promise<void> {
     /* no shards in single file mode */
   }
 

@@ -26,8 +26,15 @@ Each call is still its own transaction — batch related writes in a real transa
 
 ```javascript
 await db.transaction(async (tx) => {
-  await tx.updateMany({ collection: "orders", filter: { status: "pending" }, $set: { status: "cancelled" } });
-  await tx.destroyMany({ collection: "sessions", filter: { lastSeen: { $lt: cutoff } } });
+  await tx.updateMany({
+    collection: "orders",
+    filter: { status: "pending" },
+    $set: { status: "cancelled" },
+  });
+  await tx.destroyMany({
+    collection: "sessions",
+    filter: { lastSeen: { $lt: cutoff } },
+  });
 });
 ```
 
@@ -53,7 +60,9 @@ Single file mode can live somewhere other than the local disk:
 ```javascript
 const db = new SencilloDB({
   loadHook: async () => (await redis.get("store")) ?? "{}",
-  saveHook: async (json) => { await redis.set("store", json); },
+  saveHook: async (json) => {
+    await redis.set("store", json);
+  },
 });
 ```
 
@@ -80,8 +89,8 @@ See [Events and Hooks](./events-and-hooks.md).
 ## Housekeeping
 
 ```javascript
-await db.compact();   // fold the append only log back in, purge expired documents
-await db.close();     // flush and drop the in-memory cache
+await db.compact(); // fold the append only log back in, purge expired documents
+await db.close(); // flush and drop the in-memory cache
 ```
 
 `close()` does not make the instance unusable — the next transaction reloads from disk. It is the right thing to call on shutdown, and useful in tests between cases.
@@ -94,7 +103,9 @@ If `aof: true`, compact based on log size or time. If TTL is active on high-turn
 import { UniqueConstraintError, DocumentNotFoundError } from "sencillodb";
 
 try {
-  await db.transaction((tx) => tx.create({ collection: "users", data: { email } }));
+  await db.transaction((tx) =>
+    tx.create({ collection: "users", data: { email } }),
+  );
 } catch (error) {
   if (error instanceof UniqueConstraintError) return respond(409);
   if (error instanceof DocumentNotFoundError) return respond(404);

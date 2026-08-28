@@ -13,15 +13,15 @@ await tx.findMany({
 
 ### Comparison operators
 
-| Operator | Matches |
-| --- | --- |
-| `$eq` | equal (the default when you pass a bare value) |
-| `$ne` | not equal |
-| `$gt`, `$gte`, `$lt`, `$lte` | ordered comparison |
-| `$in` | value is in the given array |
-| `$nin` | value is not in the given array |
-| `$regex` | string matches the pattern |
-| `$exists` | field is present (`true`) or absent (`false`) |
+| Operator                     | Matches                                        |
+| ---------------------------- | ---------------------------------------------- |
+| `$eq`                        | equal (the default when you pass a bare value) |
+| `$ne`                        | not equal                                      |
+| `$gt`, `$gte`, `$lt`, `$lte` | ordered comparison                             |
+| `$in`                        | value is in the given array                    |
+| `$nin`                       | value is not in the given array                |
+| `$regex`                     | string matches the pattern                     |
+| `$exists`                    | field is present (`true`) or absent (`false`)  |
 
 ```javascript
 { price: { $gte: 10, $lte: 50 } }
@@ -32,12 +32,12 @@ await tx.findMany({
 
 ### Logical operators
 
-| Operator | Matches |
-| --- | --- |
-| `$and` | every sub-filter matches |
-| `$or` | at least one sub-filter matches |
-| `$nor` | no sub-filter matches |
-| `$not` | the sub-filter does not match |
+| Operator | Matches                         |
+| -------- | ------------------------------- |
+| `$and`   | every sub-filter matches        |
+| `$or`    | at least one sub-filter matches |
+| `$nor`   | no sub-filter matches           |
+| `$not`   | the sub-filter does not match   |
 
 ```javascript
 {
@@ -74,7 +74,7 @@ A `callback` disables the index fast path for the fields it touches — filters 
 await tx.findMany({
   collection: "products",
   filter: {},
-  sort: (a, b) => a.price - b.price,   // defaults to ascending _id
+  sort: (a, b) => a.price - b.price, // defaults to ascending _id
   skip: 20,
   limit: 10,
 });
@@ -85,7 +85,10 @@ await tx.findMany({
 ## Counting
 
 ```javascript
-const cheap = await tx.count({ collection: "products", filter: { price: { $lt: 10 } } });
+const cheap = await tx.count({
+  collection: "products",
+  filter: { price: { $lt: 10 } },
+});
 ```
 
 `count` matches exactly like `findMany` but never materialises or copies the documents.
@@ -93,7 +96,11 @@ const cheap = await tx.count({ collection: "products", filter: { price: { $lt: 1
 ## Restricting to one index bucket
 
 ```javascript
-await tx.findMany({ collection: "users", index: "jp", filter: { active: true } });
+await tx.findMany({
+  collection: "users",
+  index: "jp",
+  filter: { active: true },
+});
 ```
 
 In sharded mode this loads only that bucket's file. The restriction is honoured whether or not a secondary index is available for the filter.
@@ -112,7 +119,7 @@ const posts = await tx.findMany({
 `targetField` matches against a field other than `_id`:
 
 ```javascript
-populate: [{ field: "author", collection: "users", targetField: "handle" }]
+populate: [{ field: "author", collection: "users", targetField: "handle" }];
 ```
 
 Matching on `_id` is a direct lookup. Matching on any other field scans the target collection, so index it or keep it small.

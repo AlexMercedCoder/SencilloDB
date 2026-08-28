@@ -29,12 +29,19 @@ Bucket names are percent-encoded on the way to the filesystem, so `a/b` becomes 
 
 ```javascript
 await db.transaction(async (tx) => {
-  await tx.create({ collection: "users", index: "us", data: { name: "Alice" } });
+  await tx.create({
+    collection: "users",
+    index: "us",
+    data: { name: "Alice" },
+  });
 
   await tx.createMany({
     collection: "users",
     index: (user) => user.country, // one bucket per country
-    data: [{ name: "Yuki", country: "jp" }, { name: "Ana", country: "es" }],
+    data: [
+      { name: "Yuki", country: "jp" },
+      { name: "Ana", country: "es" },
+    ],
   });
 });
 ```
@@ -76,7 +83,10 @@ await tx.dropIndex({ collection: "users", index: "us" });
 This removes the bucket, its documents, their id map and secondary index entries, **and the `shard_us.json` file**. (Before v0.7.0 the file survived, and the next full scan reloaded the deleted documents.)
 
 ```javascript
-await tx.rewriteCollection({ collection: "users", index: (user) => user.country });
+await tx.rewriteCollection({
+  collection: "users",
+  index: (user) => user.country,
+});
 ```
 
 A rewrite re-buckets everything and deletes any shard file that no longer has a bucket. Secondary indexes and TTL rules are preserved and rebuilt.
@@ -90,7 +100,12 @@ A rewrite re-buckets everything and deletes any shard file that no longer has a 
 ## With compression and the cache
 
 ```javascript
-new SencilloDB({ folder: "./data", sharding: true, compression: true, maxCacheSize: 10 });
+new SencilloDB({
+  folder: "./data",
+  sharding: true,
+  compression: true,
+  maxCacheSize: 10,
+});
 ```
 
 Shard files become `shard_us.json.gz`; `meta.json` stays plain. `maxCacheSize` counts collections and shards together — see [LRU Cache](./lru_cache.md).

@@ -34,7 +34,10 @@ const report = await db.transaction(async (tx) => {
 
   return {
     total: await tx.count({ collection: "people" }),
-    adults: await tx.count({ collection: "people", filter: { age: { $gte: 26 } } }),
+    adults: await tx.count({
+      collection: "people",
+      filter: { age: { $gte: 26 } },
+    }),
     firstPage: await tx.findMany({
       collection: "people",
       sort: (a, b) => a.age - b.age,

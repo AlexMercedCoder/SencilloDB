@@ -14,13 +14,18 @@ const User = createResourceManager({
   schema: {
     name: String,
     email: String,
-    age: { type: Number, validate: (value) => value >= 18 || "must be an adult" },
+    age: {
+      type: Number,
+      validate: (value) => value >= 18 || "must be an adult",
+    },
     role: { type: String, default: "member", enum: ["member", "admin"] },
     country: { type: String, default: "us" },
   },
 });
 
-await User.create({ data: { name: "Alice", email: "alice@example.com", age: 30 } });
+await User.create({
+  data: { name: "Alice", email: "alice@example.com", age: 30 },
+});
 const adults = await User.findMany({ filter: { age: { $gte: 18 } } });
 ```
 
@@ -28,16 +33,16 @@ const adults = await User.findMany({ filter: { age: { $gte: 18 } } });
 
 A field is either a constructor (shorthand for `{ type: … }`, required) or a spec:
 
-| Key | Meaning |
-| --- | --- |
-| `type` | `String`, `Number`, `Boolean`, `Array`, `Object`, `Date` or any constructor. Subclasses are accepted. |
-| `required` | Defaults to `true`. `false` skips the field when absent. |
-| `default` | Value, or a function called per document. Filled in before validation. |
-| `nullable` | Allow an explicit `null`. |
-| `enum` | Restrict to a fixed set of values. |
-| `of` | Element spec for arrays. |
-| `shape` | Nested object schema. |
-| `validate` | `(value, document) => true \| string`. A string becomes the error message. |
+| Key        | Meaning                                                                                               |
+| ---------- | ----------------------------------------------------------------------------------------------------- |
+| `type`     | `String`, `Number`, `Boolean`, `Array`, `Object`, `Date` or any constructor. Subclasses are accepted. |
+| `required` | Defaults to `true`. `false` skips the field when absent.                                              |
+| `default`  | Value, or a function called per document. Filled in before validation.                                |
+| `nullable` | Allow an explicit `null`.                                                                             |
+| `enum`     | Restrict to a fixed set of values.                                                                    |
+| `of`       | Element spec for arrays.                                                                              |
+| `shape`    | Nested object schema.                                                                                 |
+| `validate` | `(value, document) => true \| string`. A string becomes the error message.                            |
 
 ```javascript
 schema: {
@@ -57,7 +62,10 @@ A missing field, a wrong type, a value outside `enum`, a failed `validate` or an
 createResourceManager({
   db,
   collection: "users",
-  schema: [["name", String], ["age", Number]],
+  schema: [
+    ["name", String],
+    ["age", Number],
+  ],
 });
 ```
 
@@ -65,16 +73,16 @@ Both entries are required and type-checked, exactly as before — except that a 
 
 ## Methods
 
-| Method | Notes |
-| --- | --- |
-| `create`, `createMany` | Validates, applies defaults, runs `beforeCreate`/`afterCreate`, uses the manager's `index`. |
-| `update`, `updateMany` | Validates a full `data` document; `$set`/`$inc`/`$unset` patches carry no full document and are passed through. |
-| `destroy`, `destroyMany`, `find`, `findMany`, `count` | Look documents up; the manager's `index` is *not* applied, so it cannot silently narrow a search. |
-| `execute(operation, instructions)` | Any transaction operation by name. |
-| `validate(document)` | Throws on the first problem. |
-| `errors(document)` | Returns every problem as a list of strings — handy for forms. |
-| `withDefaults(document)` | Returns a copy with schema defaults filled in. |
-| `schema` | The normalized schema, for introspection. |
+| Method                                                | Notes                                                                                                  |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `create`, `createMany`                                | Validates, applies defaults, runs `beforeCreate`/`afterCreate`, uses the manager's `index`.            |
+| `update`, `updateMany`                                | Validates the final stored document, including `$set`, `$inc` and `$unset`; invalid patches roll back. |
+| `destroy`, `destroyMany`, `find`, `findMany`, `count` | Look documents up; the manager's `index` is _not_ applied, so it cannot silently narrow a search.      |
+| `execute(operation, instructions)`                    | Any transaction operation by name.                                                                     |
+| `validate(document)`                                  | Throws on the first problem.                                                                           |
+| `errors(document)`                                    | Returns every problem as a list of strings — handy for forms.                                          |
+| `withDefaults(document)`                              | Returns a copy with schema defaults filled in.                                                         |
+| `schema`                                              | The normalized schema, for introspection.                                                              |
 
 ## Hooks
 
@@ -84,7 +92,11 @@ const Post = createResourceManager({
   collection: "posts",
   schema: { title: String, slug: String },
   hooks: {
-    beforeCreate: (data) => ({ ...data, slug: slugify(data.title), createdAt: Date.now() }),
+    beforeCreate: (data) => ({
+      ...data,
+      slug: slugify(data.title),
+      createdAt: Date.now(),
+    }),
     afterCreate: (post) => search.index(post),
     beforeUpdate: (data) => ({ ...data, updatedAt: Date.now() }),
     afterUpdate: (post) => search.index(post),
@@ -101,7 +113,9 @@ const Post = createResourceManager({
 A schema cannot express uniqueness; that belongs to the store:
 
 ```javascript
-await db.transaction((tx) => tx.ensureIndex({ collection: "users", field: "email", unique: true }));
+await db.transaction((tx) =>
+  tx.ensureIndex({ collection: "users", field: "email", unique: true }),
+);
 ```
 
 See [Indexes](./indexes.md).

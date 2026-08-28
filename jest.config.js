@@ -13,4 +13,8 @@ export default {
       },
     ],
   },
+  collectCoverageFrom: ["src/**/*.ts", "!src/types.ts"],
+  coverageThreshold: {
+    global: { statements: 80, branches: 68, functions: 79, lines: 84 },
+  },
 };

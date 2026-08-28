@@ -23,13 +23,13 @@ Everything lives in plain JSON. A collection is an object holding metadata keys 
 }
 ```
 
-| Key | Meaning |
-| --- | --- |
-| `__stats.inserted` | Highest `_id` handed out so far (ids are never reused) |
-| `__stats.total` | Live document count |
-| `__id_map` | `_id` → bucket name, so a document can be found without scanning |
-| `__secondary_indexes` | Value → ids, with a sorted key list so ranges can use it |
-| `__ttls` | Field → lifetime in seconds |
+| Key                   | Meaning                                                          |
+| --------------------- | ---------------------------------------------------------------- |
+| `__stats.inserted`    | Highest `_id` handed out so far (ids are never reused)           |
+| `__stats.total`       | Live document count                                              |
+| `__id_map`            | `_id` → bucket name, so a document can be found without scanning |
+| `__secondary_indexes` | Value → ids, with a sorted key list so ranges can use it         |
+| `__ttls`              | Field → lifetime in seconds                                      |
 
 Names beginning with `__` are reserved; an index bucket may not use one.
 
@@ -44,8 +44,11 @@ Within a collection, documents are partitioned into buckets. The default bucket 
 ```javascript
 await tx.createMany({
   collection: "users",
-  index: (user) => user.country,   // one bucket per country
-  data: [{ name: "Alice", country: "us" }, { name: "Yuki", country: "jp" }],
+  index: (user) => user.country, // one bucket per country
+  data: [
+    { name: "Alice", country: "us" },
+    { name: "Yuki", country: "jp" },
+  ],
 });
 
 // reads restricted to one bucket never touch the others

@@ -1,6 +1,6 @@
 {
   "name": "sencillodb",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A simple JSON file based object store with transactions, indexes, sharding and an append only log",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -20,7 +20,15 @@
   "scripts": {
     "build": "rimraf dist && tsc",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build && npm test",
+    "test:types": "tsc -p tsconfig.type-tests.json",
+    "lint": "eslint src test bench examples *.js",
+    "format": "prettier --write src test bench examples documentation *.md *.json *.js",
+    "format:check": "prettier --check src test bench examples documentation *.md *.json *.js",
+    "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage --runInBand",
+    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "pack:check": "npm pack --dry-run",
+    "validate": "npm run typecheck && npm run test:types && npm run lint && npm run format:check && npm run test:coverage",
+    "prepublishOnly": "npm run build && npm run validate",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
     "bench": "npm run build && node bench/bench.js"
@@ -31,6 +39,8 @@
     "readme.md",
     "CHANGELOG.md",
     "architecture.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
     "documentation"
   ],
   "repository": {
@@ -57,14 +67,17 @@
   },
   "homepage": "https://github.com/AlexMercedCoder/SencilloDB#readme",
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/jest": "^30.0.0",
-    "@types/node": "^24.10.1",
+    "eslint": "^9.39.5",
     "jest": "^30.2.0",
-    "rimraf": "^6.1.2",
+    "prettier": "^3.9.6",
+    "rimraf": "^5.0.10",
     "ts-jest": "^29.4.5",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.68.0"
   },
   "dependencies": {
-    "bfj": "^9.1.2"
+    "@types/node": "^18.19.130"
   }
 }

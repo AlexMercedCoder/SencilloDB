@@ -6,14 +6,14 @@ The sweet spot is "more disciplined than hand-editing a JSON file, much lighter 
 
 ## Good use cases
 
-| Use case | Why SencilloDB fits | Starting config |
-| --- | --- | --- |
-| CLI state | Installs with the package, stores data beside the project or in a user config folder, and can be inspected by hand. | `{ file: "./state.json" }` |
-| Desktop app data | No daemon or network dependency; the app can snapshot, migrate and compact its own store. | `{ folder: "./data", aof: true }` |
-| Prototypes and demos | Document-shaped API, migrations, indexes and queries without choosing infrastructure first. | `{ file: "./app.json" }` |
-| Small internal tools | Works well with a single writer process and modest data sizes. | `{ folder: "./data", lock: true }` if more than one process may write |
-| Test fixtures | Real persistence behaviour without Docker, ports or global services. | Use a temporary `file` or `folder` per test |
-| Build tools and automation | Durable caches, logs, manifests and task state with simple backup/export paths. | `{ folder: "./cache", aof: true }` |
+| Use case                   | Why SencilloDB fits                                                                                                 | Starting config                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| CLI state                  | Installs with the package, stores data beside the project or in a user config folder, and can be inspected by hand. | `{ file: "./state.json" }`                                            |
+| Desktop app data           | No daemon or network dependency; the app can snapshot, migrate and compact its own store.                           | `{ folder: "./data", aof: true }`                                     |
+| Prototypes and demos       | Document-shaped API, migrations, indexes and queries without choosing infrastructure first.                         | `{ file: "./app.json" }`                                              |
+| Small internal tools       | Works well with a single writer process and modest data sizes.                                                      | `{ folder: "./data", lock: true }` if more than one process may write |
+| Test fixtures              | Real persistence behaviour without Docker, ports or global services.                                                | Use a temporary `file` or `folder` per test                           |
+| Build tools and automation | Durable caches, logs, manifests and task state with simple backup/export paths.                                     | `{ folder: "./cache", aof: true }`                                    |
 
 ## Benefits in those cases
 
@@ -37,14 +37,14 @@ For those cases, SQLite, Postgres, MongoDB or a hosted database will usually be 
 
 ## How to choose a storage mode
 
-| If your store looks like this | Prefer | Why |
-| --- | --- | --- |
-| Small, one app, easy to copy and inspect | Single file | One file is the simplest mental model and gives all-or-nothing file replacement. |
-| Many collections, requests touch only a few | Folder | Only touched collections load and save. |
-| One or two collections are much larger than the rest | Sharded folder | Bucket files load on demand when reads include `index`. |
-| Writes are frequent compared with store size | Add `aof: true` | Commits append effects instead of rewriting the store every time. |
-| More than one process can write | Add `lock: true` | Transactions acquire an advisory lock and reload state before writing. |
-| Disk space matters more than CPU | Add `compression: true` | Persisted JSON files are gzipped. |
+| If your store looks like this                        | Prefer                  | Why                                                                              |
+| ---------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------- |
+| Small, one app, easy to copy and inspect             | Single file             | One file is the simplest mental model and gives all-or-nothing file replacement. |
+| Many collections, requests touch only a few          | Folder                  | Only touched collections load and save.                                          |
+| One or two collections are much larger than the rest | Sharded folder          | Bucket files load on demand when reads include `index`.                          |
+| Writes are frequent compared with store size         | Add `aof: true`         | Commits append effects instead of rewriting the store every time.                |
+| More than one process can write                      | Add `lock: true`        | Transactions acquire an advisory lock and reload state before writing.           |
+| Disk space matters more than CPU                     | Add `compression: true` | Persisted JSON files are gzipped.                                                |
 
 You can move between layouts with `export()` and `import()`:
 

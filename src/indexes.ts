@@ -1,7 +1,13 @@
 import { UniqueConstraintError } from "./errors.js";
 import { getPath, type RangeBounds } from "./query.js";
 import type { Collection, SecondaryIndex } from "./types.js";
-import { compareKeys, lowerBound, sortedInsert, sortedRemove, upperBound } from "./utils.js";
+import {
+  compareKeys,
+  lowerBound,
+  sortedInsert,
+  sortedRemove,
+  upperBound,
+} from "./utils.js";
 
 export const indexKey = (value: unknown): string => String(value);
 
@@ -23,11 +29,19 @@ export const normalizeSecondaryIndexes = (collection: Collection): void => {
 
   for (const field of Object.keys(indexes)) {
     const current = indexes[field] as any;
-    if (current && current.__v === 2 && current.values && Array.isArray(current.order)) continue;
+    if (
+      current &&
+      current.__v === 2 &&
+      current.values &&
+      Array.isArray(current.order)
+    )
+      continue;
 
     const upgraded = emptyIndex(false);
     for (const key of Object.keys(current || {})) {
-      upgraded.values[key] = Array.isArray(current[key]) ? [...current[key]] : [];
+      upgraded.values[key] = Array.isArray(current[key])
+        ? [...current[key]]
+        : [];
       upgraded.order.push(key);
     }
     upgraded.order.sort(compareKeys);
@@ -35,10 +49,16 @@ export const normalizeSecondaryIndexes = (collection: Collection): void => {
   }
 };
 
-export const getIndex = (collection: Collection, field: string): SecondaryIndex | undefined =>
-  collection.__secondary_indexes?.[field];
+export const getIndex = (
+  collection: Collection,
+  field: string,
+): SecondaryIndex | undefined => collection.__secondary_indexes?.[field];
 
-export const createIndex = (collection: Collection, field: string, unique: boolean): SecondaryIndex => {
+export const createIndex = (
+  collection: Collection,
+  field: string,
+  unique: boolean,
+): SecondaryIndex => {
   if (!collection.__secondary_indexes) collection.__secondary_indexes = {};
   const existing = collection.__secondary_indexes[field];
   if (existing) {
@@ -50,10 +70,14 @@ export const createIndex = (collection: Collection, field: string, unique: boole
   return index;
 };
 
-export const dropIndexField = (collection: Collection, field: string): boolean => {
+export const dropIndexField = (
+  collection: Collection,
+  field: string,
+): boolean => {
   if (!collection.__secondary_indexes?.[field]) return false;
   delete collection.__secondary_indexes[field];
-  if (Object.keys(collection.__secondary_indexes).length === 0) delete collection.__secondary_indexes;
+  if (Object.keys(collection.__secondary_indexes).length === 0)
+    delete collection.__secondary_indexes;
   return true;
 };
 
@@ -77,7 +101,11 @@ const removeEntry = (index: SecondaryIndex, key: string, id: number): void => {
 };
 
 /** Throws when `document` would duplicate a value on a unique index. */
-export const assertUnique = (collectionName: string, collection: Collection, document: any): void => {
+export const assertUnique = (
+  collectionName: string,
+  collection: Collection,
+  document: any,
+): void => {
   const indexes = collection.__secondary_indexes;
   if (!indexes) return;
 
@@ -93,7 +121,11 @@ export const assertUnique = (collectionName: string, collection: Collection, doc
   }
 };
 
-export const indexDocument = (collectionName: string, collection: Collection, document: any): void => {
+export const indexDocument = (
+  collectionName: string,
+  collection: Collection,
+  document: any,
+): void => {
   const indexes = collection.__secondary_indexes;
   if (!indexes) return;
 
@@ -106,7 +138,10 @@ export const indexDocument = (collectionName: string, collection: Collection, do
   }
 };
 
-export const unindexDocument = (collection: Collection, document: any): void => {
+export const unindexDocument = (
+  collection: Collection,
+  document: any,
+): void => {
   const indexes = collection.__secondary_indexes;
   if (!indexes) return;
 
@@ -121,7 +156,7 @@ export const reindexDocument = (
   collectionName: string,
   collection: Collection,
   previous: any,
-  next: any
+  next: any,
 ): void => {
   const indexes = collection.__secondary_indexes;
   if (!indexes) return;
@@ -132,8 +167,10 @@ export const reindexDocument = (
     const oldValue = getPath(previous, field);
     const newValue = getPath(next, field);
     if (oldValue === newValue) continue;
-    if (oldValue !== undefined) removeEntry(indexes[field], indexKey(oldValue), previous._id);
-    if (newValue !== undefined) addEntry(indexes[field], indexKey(newValue), next._id);
+    if (oldValue !== undefined)
+      removeEntry(indexes[field], indexKey(oldValue), previous._id);
+    if (newValue !== undefined)
+      addEntry(indexes[field], indexKey(newValue), next._id);
   }
 };
 
@@ -143,7 +180,7 @@ export const buildIndex = (
   collection: Collection,
   field: string,
   unique: boolean,
-  documents: any[]
+  documents: any[],
 ): void => {
   const index = createIndex(collection, field, unique);
   index.values = {};
@@ -161,13 +198,21 @@ export const buildIndex = (
   }
 };
 
-export const equalityIds = (collection: Collection, field: string, value: unknown): number[] | undefined => {
+export const equalityIds = (
+  collection: Collection,
+  field: string,
+  value: unknown,
+): number[] | undefined => {
   const index = getIndex(collection, field);
   if (!index) return undefined;
   return index.values[indexKey(value)] ?? [];
 };
 
-export const unionIds = (collection: Collection, field: string, values: unknown[]): number[] | undefined => {
+export const unionIds = (
+  collection: Collection,
+  field: string,
+  values: unknown[],
+): number[] | undefined => {
   const index = getIndex(collection, field);
   if (!index) return undefined;
   const ids: number[] = [];
@@ -182,7 +227,11 @@ export const unionIds = (collection: Collection, field: string, values: unknown[
  * Range lookup over the sorted key list — this is what makes `$gt`/`$lt`
  * filters cheaper than a full scan once the field is indexed.
  */
-export const rangeIds = (collection: Collection, field: string, bounds: RangeBounds): number[] | undefined => {
+export const rangeIds = (
+  collection: Collection,
+  field: string,
+  bounds: RangeBounds,
+): number[] | undefined => {
   const index = getIndex(collection, field);
   if (!index) return undefined;
 
@@ -190,10 +239,14 @@ export const rangeIds = (collection: Collection, field: string, bounds: RangeBou
   let start = 0;
   let end = order.length;
 
-  if (bounds.gte !== undefined) start = Math.max(start, lowerBound(order, indexKey(bounds.gte)));
-  if (bounds.gt !== undefined) start = Math.max(start, upperBound(order, indexKey(bounds.gt)));
-  if (bounds.lte !== undefined) end = Math.min(end, upperBound(order, indexKey(bounds.lte)));
-  if (bounds.lt !== undefined) end = Math.min(end, lowerBound(order, indexKey(bounds.lt)));
+  if (bounds.gte !== undefined)
+    start = Math.max(start, lowerBound(order, indexKey(bounds.gte)));
+  if (bounds.gt !== undefined)
+    start = Math.max(start, upperBound(order, indexKey(bounds.gt)));
+  if (bounds.lte !== undefined)
+    end = Math.min(end, upperBound(order, indexKey(bounds.lte)));
+  if (bounds.lt !== undefined)
+    end = Math.min(end, lowerBound(order, indexKey(bounds.lt)));
 
   const ids: number[] = [];
   for (let position = start; position < end; position++) {

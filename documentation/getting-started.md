@@ -42,7 +42,7 @@ const adults = await db.transaction((tx) =>
     filter: { age: { $gte: 18 } },
     sort: (a, b) => a.age - b.age,
     limit: 10,
-  })
+  }),
 );
 
 const total = await db.transaction((tx) => tx.count({ collection: "users" }));
@@ -58,10 +58,18 @@ await db.transaction(async (tx) => {
   await tx.update({ collection: "users", _id: 1, $set: { age: 31 } });
 
   // replace the whole document
-  await tx.update({ collection: "users", _id: 1, data: { name: "Alice", age: 31 } });
+  await tx.update({
+    collection: "users",
+    _id: 1,
+    data: { name: "Alice", age: 31 },
+  });
 
   // patch everything matching a filter
-  await tx.updateMany({ collection: "users", filter: { age: { $lt: 18 } }, $set: { minor: true } });
+  await tx.updateMany({
+    collection: "users",
+    filter: { age: { $lt: 18 } },
+    $set: { minor: true },
+  });
 
   await tx.destroy({ collection: "users", _id: 1 });
 });
@@ -78,17 +86,17 @@ await db.transaction(async (tx) => {
 
 // uses the index
 const alice = await db.transaction((tx) =>
-  tx.find({ collection: "users", filter: { email: "alice@example.com" } })
+  tx.find({ collection: "users", filter: { email: "alice@example.com" } }),
 );
 ```
 
 ## Picking a storage mode
 
-| Mode | Config | Good for |
-| --- | --- | --- |
-| Single file | `{ file: "./app.json" }` | Small stores, easy to inspect and copy |
-| Folder | `{ folder: "./data" }` | Many collections, only touched ones load and save |
-| Sharded | `{ folder: "./data", sharding: true }` | Large collections split across index buckets |
+| Mode        | Config                                 | Good for                                          |
+| ----------- | -------------------------------------- | ------------------------------------------------- |
+| Single file | `{ file: "./app.json" }`               | Small stores, easy to inspect and copy            |
+| Folder      | `{ folder: "./data" }`                 | Many collections, only touched ones load and save |
+| Sharded     | `{ folder: "./data", sharding: true }` | Large collections split across index buckets      |
 
 See [Persistence Modes](./persistence.md) for the trade-offs.
 

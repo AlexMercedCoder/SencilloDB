@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Collection } from "../types.js";
+import type { Collection, Database } from "../types.js";
 import { isMetaKey } from "../types.js";
 import { decodeSegment, encodeSegment } from "../utils.js";
 import { FolderAdapter } from "./folder.js";
@@ -29,7 +29,10 @@ export class ShardedAdapter extends FolderAdapter {
 
   #shardFile(collection: string, index: string, compressed: boolean): string {
     const suffix = compressed ? ".json.gz" : ".json";
-    return join(this.#collectionDir(collection), `${SHARD_PREFIX}${encodeSegment(index)}${suffix}`);
+    return join(
+      this.#collectionDir(collection),
+      `${SHARD_PREFIX}${encodeSegment(index)}${suffix}`,
+    );
   }
 
   override async loadCollection(name: string): Promise<Collection | undefined> {
@@ -38,7 +41,10 @@ export class ShardedAdapter extends FolderAdapter {
     return (await readJson(metaFile, false)) as Collection;
   }
 
-  override async loadShard(collection: string, index: string): Promise<any[] | undefined> {
+  override async loadShard(
+    collection: string,
+    index: string,
+  ): Promise<any[] | undefined> {
     const file = this.#shardFile(collection, index, this.compression);
     if (!existsSync(file)) return undefined;
     return (await readJson(file, this.compression)) as any[];
@@ -64,10 +70,32 @@ export class ShardedAdapter extends FolderAdapter {
     const files = await readdir(dir);
     return files
       .filter((file) => file.startsWith(SHARD_PREFIX) && file.endsWith(suffix))
-      .map((file) => decodeSegment(file.slice(SHARD_PREFIX.length, -suffix.length)));
+      .map((file) =>
+        decodeSegment(file.slice(SHARD_PREFIX.length, -suffix.length)),
+      );
   }
 
-  override async saveCollection(name: string, collection: Collection): Promise<void> {
+  override async saveDatabase(
+    db: Database,
+    dirty: Set<string>,
+    dirtyShards: Map<string, Set<string>>,
+  ): Promise<void> {
+    for (const name of dirty) {
+      const collection = db[name];
+      if (collection)
+        await this.saveCollection(
+          name,
+          collection,
+          dirtyShards.get(name) ?? new Set(),
+        );
+    }
+  }
+
+  override async saveCollection(
+    name: string,
+    collection: Collection,
+    dirtyShards?: Set<string>,
+  ): Promise<void> {
     const dir = this.#collectionDir(name);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
 
@@ -79,19 +107,31 @@ export class ShardedAdapter extends FolderAdapter {
         __secondary_indexes: collection.__secondary_indexes,
         __ttls: collection.__ttls,
       },
-      false
+      false,
     );
 
-    for (const key of Object.keys(collection)) {
+    const shards =
+      dirtyShards ??
+      new Set(Object.keys(collection).filter((key) => !isMetaKey(key)));
+    for (const key of shards) {
       if (isMetaKey(key)) continue;
-      await this.saveShard(name, key, collection[key] as any[]);
+      if (collection[key] !== undefined)
+        await this.saveShard(name, key, collection[key] as any[]);
     }
   }
 
-  override async saveShard(collection: string, index: string, data: any[]): Promise<void> {
+  override async saveShard(
+    collection: string,
+    index: string,
+    data: any[],
+  ): Promise<void> {
     const dir = this.#collectionDir(collection);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    await writeJson(this.#shardFile(collection, index, this.compression), data, this.compression);
+    await writeJson(
+      this.#shardFile(collection, index, this.compression),
+      data,
+      this.compression,
+    );
   }
 
   override async removeCollection(name: string): Promise<void> {

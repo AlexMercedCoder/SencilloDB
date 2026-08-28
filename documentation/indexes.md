@@ -22,14 +22,14 @@ await tx.dropSecondaryIndex({ collection: "users", field: "email" });
 
 ## Which queries use it
 
-| Filter | Uses the index |
-| --- | --- |
-| `{ email: "a@example.com" }` | yes, direct lookup |
-| `{ email: { $eq: "a@example.com" } }` | yes |
-| `{ age: { $in: [30, 40] } }` | yes, one lookup per value |
-| `{ age: { $gte: 30, $lt: 40 } }` | yes, a range walk over the sorted keys |
-| `{ email: { $regex: "^a" } }` | no, full scan |
-| `callback: (user) => …` | no, full scan |
+| Filter                                | Uses the index                         |
+| ------------------------------------- | -------------------------------------- |
+| `{ email: "a@example.com" }`          | yes, direct lookup                     |
+| `{ email: { $eq: "a@example.com" } }` | yes                                    |
+| `{ age: { $in: [30, 40] } }`          | yes, one lookup per value              |
+| `{ age: { $gte: 30, $lt: 40 } }`      | yes, a range walk over the sorted keys |
+| `{ email: { $regex: "^a" } }`         | no, full scan                          |
+| `callback: (user) => …`               | no, full scan                          |
 
 Index keys are stored as strings but compared numerically when both sides parse as numbers, so `9 < 10 < 100` orders correctly.
 
@@ -41,7 +41,7 @@ Only one index is used per query; any remaining conditions are checked against t
 await tx.ensureIndex({ collection: "users", field: "email", unique: true });
 ```
 
-A `create` or `update` that would repeat an existing value throws `UniqueConstraintError`, and the check runs *before* anything is modified, so the failed write leaves no trace. Because the whole transaction rolls back, a violation anywhere in it discards the rest too.
+A `create` or `update` that would repeat an existing value throws `UniqueConstraintError`, and the check runs _before_ anything is modified, so the failed write leaves no trace. Because the whole transaction rolls back, a violation anywhere in it discards the rest too.
 
 Building a unique index over data that already contains duplicates throws immediately — clean the data (or `rewriteCollection`) first.
 
@@ -51,8 +51,15 @@ Documents where the field is `undefined` are not indexed and are exempt from the
 
 ```javascript
 await db.transaction(async (tx) => {
-  await tx.ensureTTL({ collection: "sessions", field: "createdAt", seconds: 3600 });
-  await tx.create({ collection: "sessions", data: { token: "…", createdAt: new Date().toISOString() } });
+  await tx.ensureTTL({
+    collection: "sessions",
+    field: "createdAt",
+    seconds: 3600,
+  });
+  await tx.create({
+    collection: "sessions",
+    data: { token: "…", createdAt: new Date().toISOString() },
+  });
 });
 ```
 

@@ -11,7 +11,7 @@ const dump = await db.export();
 `import()` puts one back:
 
 ```javascript
-await db.import(dump);              // replaces the store
+await db.import(dump); // replaces the store
 await db.import(dump, { merge: true }); // keeps collections not present in the dump
 ```
 
@@ -44,21 +44,32 @@ await db.migrate([
     version: 1,
     name: "seed-admin",
     up: async (tx) => {
-      await tx.create({ collection: "users", data: { name: "root", role: "admin" } });
+      await tx.create({
+        collection: "users",
+        data: { name: "root", role: "admin" },
+      });
     },
   },
   {
     version: 2,
     name: "add-role",
     up: async (tx) => {
-      await tx.updateMany({ collection: "users", filter: { role: { $exists: false } }, $set: { role: "member" } });
+      await tx.updateMany({
+        collection: "users",
+        filter: { role: { $exists: false } },
+        $set: { role: "member" },
+      });
     },
   },
   {
     version: 3,
     name: "index-email",
     up: async (tx) => {
-      await tx.ensureIndex({ collection: "users", field: "email", unique: true });
+      await tx.ensureIndex({
+        collection: "users",
+        field: "email",
+        unique: true,
+      });
     },
   },
 ]);
@@ -95,8 +106,11 @@ import { SencilloDB } from "sencillodb";
 
 const db = new SencilloDB({ folder: "./data", aof: true });
 
-setInterval(async () => {
-  await db.compact();                                   // fold the log back in
-  await db.snapshot(`./backups/${Date.now()}.json.gz`);  // then take the copy
-}, 60 * 60 * 1000);
+setInterval(
+  async () => {
+    await db.compact(); // fold the log back in
+    await db.snapshot(`./backups/${Date.now()}.json.gz`); // then take the copy
+  },
+  60 * 60 * 1000,
+);
 ```

@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.8.0 — 2026-08-28
+
+Audit hardening, performance work, typed UX, operational diagnostics and release automation.
+
+### Breaking
+
+- Documents are normalized to the durable JSON model before mutation. Dates become ISO strings; circular references, bigint, functions, symbols, `undefined`, non-finite numbers, top-level arrays and prototype-control keys are rejected with `ValidationError`.
+- Unknown query operators and invalid regular expressions now throw instead of silently failing to match.
+- AOF writes use one checksummed transaction envelope per commit. v0.7 logs remain readable, but v0.8 log records are not understood by older versions.
+- Synchronous change-listener exceptions no longer reject a transaction after its persistence has succeeded. They emit `warning` and other listeners continue.
+- The `bfj` runtime dependency was removed. Individual JSON files or shards must fit comfortably in memory during parse/stringify.
+
+### Fixed and hardened
+
+- Blocked prototype pollution through `$set`, `$inc`, `$unset`, filters, schemas and imported JSON paths.
+- Added lock ownership tokens, heartbeats and owner-checked release so a long transaction cannot lose its lock or delete a successor's lock.
+- Resource managers validate the final document after operator updates, inside the transaction, so invalid patches roll back.
+- Mid-log AOF corruption now throws `CorruptDataError`; only an incomplete final record is recoverable.
+- Persistence completes before obsolete-file cleanup, and AOF maintenance after its durability boundary cannot turn a committed write into a rejection.
+- File writes use unique temporary names, fsync file contents, rename atomically and attempt a directory fsync.
+- Configuration and pagination values receive explicit validation.
+
+### Performance
+
+- Sharded stores track dirty buckets separately and rewrite only affected shard files.
+- Sharded collection metadata no longer competes with shard payloads in the LRU cache.
+- `_id` reads use `__id_map` directly.
+- `count()` no longer materializes matching documents and returns `__stats.total` for unrestricted, non-TTL counts.
+- Populate reuses related lookups within a result set and uses a secondary index when available.
+- Native persistence removes the previous parser dependency overhead.
+
+### Added
+
+- Generic `SencilloDB<AppSchema>` and transaction-safe `db.collection("name")` handles.
+- Cursor `page()` and async-iterable `stream()` collection methods.
+- `stats()`, `explain()`, `validate()` and transactional `repair()` operations.
+- Optional AOF `autoCompact: { maxBytes?, maxEffects? }` thresholds.
+- JSON value normalization and explicit stored-value documentation.
+- Security/failure regression tests, shard-write-selectivity tests and typed-API tests (102 tests total).
+- ESLint, Prettier, coverage thresholds, production audit, package dry-run, Dependabot and expanded CI gates.
+- `SECURITY.md`, `CONTRIBUTING.md` and a release checklist.
+
+### Packaging
+
+- Version set to 0.8.0 and all linked documentation, architecture and changelog files are included in the package.
+- Production dependency audit reports zero vulnerabilities and the package has zero runtime dependencies.
+
 ## 0.7.0 — 2026-08-10
 
 The August 10 audit, implemented: every bug fixed, the source split into modules, and the twelve features the roadmap asked for.

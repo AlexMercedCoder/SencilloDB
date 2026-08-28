@@ -15,7 +15,7 @@ const db = new SencilloDB({
 ## What counts as an entry
 
 - In folder mode, one entry per loaded collection.
-- In sharded mode, one entry per loaded collection *and* one per loaded shard.
+- In sharded mode, one entry per loaded collection _and_ one per loaded shard.
 
 Every access moves an entry to the front. When the count goes over the limit, the least recently used entries are selected to leave.
 
@@ -31,11 +31,13 @@ Doing this during a transaction would write a dirty, uncommitted collection to d
 ```javascript
 const db = new SencilloDB({ folder: "./data", maxCacheSize: 1 });
 
-await db.transaction(async (tx) => {
-  await tx.create({ collection: "col1", data: { name: "uncommitted" } });
-  await tx.create({ collection: "col2", data: { name: "also uncommitted" } }); // col1 is now over the limit
-  throw new Error("boom");
-}).catch(() => {});
+await db
+  .transaction(async (tx) => {
+    await tx.create({ collection: "col1", data: { name: "uncommitted" } });
+    await tx.create({ collection: "col2", data: { name: "also uncommitted" } }); // col1 is now over the limit
+    throw new Error("boom");
+  })
+  .catch(() => {});
 
 // neither col1.json nor col2.json exists
 ```
@@ -54,6 +56,8 @@ new SencilloDB({ folder: "./data", sharding: true, maxCacheSize: 10 });
 ```
 
 Single file mode ignores `maxCacheSize` — the whole store is one unit and always resident.
+
+In sharded mode, lightweight collection metadata stays resident while the limit applies to shard payloads. Metadata cannot evict an entire hot collection or compete with its buckets. Dirty state is also tracked per shard, so updating one bucket rewrites its metadata and that bucket only.
 
 ## Interaction with the append only log
 

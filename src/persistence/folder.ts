@@ -28,7 +28,9 @@ export class FolderAdapter implements StorageAdapter {
   }
 
   protected collectionFile(name: string): string {
-    const fileName = this.compression ? `${encodeSegment(name)}.json.gz` : `${encodeSegment(name)}.json`;
+    const fileName = this.compression
+      ? `${encodeSegment(name)}.json.gz`
+      : `${encodeSegment(name)}.json`;
     return join(this.folder, fileName);
   }
 
@@ -42,7 +44,10 @@ export class FolderAdapter implements StorageAdapter {
     return (await readJson(file, this.compression)) as Collection;
   }
 
-  async loadShard(_collection: string, _index: string): Promise<any[] | undefined> {
+  async loadShard(
+    _collection: string,
+    _index: string,
+  ): Promise<any[] | undefined> {
     return undefined;
   }
 
@@ -59,19 +64,31 @@ export class FolderAdapter implements StorageAdapter {
     return [];
   }
 
-  async saveDatabase(db: Database, dirty: Set<string>): Promise<void> {
+  async saveDatabase(
+    db: Database,
+    dirty: Set<string>,
+    _dirtyShards: Map<string, Set<string>>,
+  ): Promise<void> {
     for (const name of dirty) {
       const collection = db[name];
       if (collection) await this.saveCollection(name, collection);
     }
   }
 
-  async saveCollection(name: string, collection: Collection): Promise<void> {
+  async saveCollection(
+    name: string,
+    collection: Collection,
+    _dirtyShards?: Set<string>,
+  ): Promise<void> {
     this.init();
     await writeJson(this.collectionFile(name), collection, this.compression);
   }
 
-  async saveShard(_collection: string, _index: string, _data: any[]): Promise<void> {
+  async saveShard(
+    _collection: string,
+    _index: string,
+    _data: any[],
+  ): Promise<void> {
     /* no shards in plain folder mode */
   }
 

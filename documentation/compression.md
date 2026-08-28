@@ -8,12 +8,12 @@ Persisted files are gzipped. Nothing else about the API changes — data in memo
 
 ## What it does to each mode
 
-| Mode | Files |
-| --- | --- |
-| Single file | `app.json` holds gzip data (the extension does not change) |
-| Folder | `users.json.gz` per collection |
-| Sharded | `shard_us.json.gz` per bucket; `meta.json` stays plain |
-| AOF | the log stays plain text so a torn tail can still be recovered |
+| Mode        | Files                                                          |
+| ----------- | -------------------------------------------------------------- |
+| Single file | `app.json` holds gzip data (the extension does not change)     |
+| Folder      | `users.json.gz` per collection                                 |
+| Sharded     | `shard_us.json.gz` per bucket; `meta.json` stays plain         |
+| AOF         | the log stays plain text so a torn tail can still be recovered |
 
 Compressed stores are written and read as streams — the whole file is never held in memory as one string — and the same temp-file-and-rename applies, so a crash cannot leave a half written archive.
 

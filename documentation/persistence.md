@@ -81,13 +81,13 @@ See [LRU Cache](./lru_cache.md).
 
 ## Choosing
 
-| | Single file | Folder | Sharded |
-| --- | --- | --- | --- |
-| Files | 1 | 1 per collection | 1 per bucket + metadata |
-| Startup cost | reads everything | reads nothing until used | reads metadata on first use |
-| Commit cost | rewrites everything | rewrites touched collections | rewrites touched collection |
-| Memory | whole store | touched collections | touched buckets |
-| Easy to inspect | very | yes | less so |
+|                 | Single file         | Folder                       | Sharded                     |
+| --------------- | ------------------- | ---------------------------- | --------------------------- |
+| Files           | 1                   | 1 per collection             | 1 per bucket + metadata     |
+| Startup cost    | reads everything    | reads nothing until used     | reads metadata on first use |
+| Commit cost     | rewrites everything | rewrites touched collections | rewrites touched collection |
+| Memory          | whole store         | touched collections          | touched buckets             |
+| Easy to inspect | very                | yes                          | less so                     |
 
 You can move between modes at any time with `export()` and `import()` — see [Backups and Migrations](./migrations-and-backups.md).
 

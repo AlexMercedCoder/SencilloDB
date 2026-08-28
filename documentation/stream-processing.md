@@ -1,27 +1,30 @@
-# Stream Processing for Persistence
+# Cursor Pagination and Streaming
 
-SencilloDB uses stream processing to handle file I/O efficiently, especially for large datasets. This prevents the entire database from being loaded into memory at once during read/write operations and avoids blocking the Node.js event loop.
-
-## How it Works
-
-SencilloDB integrates the **`bfj` (Big Friendly JSON)** library to perform asynchronous, streaming JSON parsing and stringification.
-
-- **Reading**: Instead of reading the entire file into a string and then parsing it with `JSON.parse`, SencilloDB streams the file content directly into the parser.
-- **Writing**: SencilloDB streams the JavaScript objects directly to the file system, stringifying them on the fly.
-
-## Benefits
-
-1.  **Reduced Memory Footprint**: Only small chunks of the file are in memory at any given time during I/O.
-2.  **Non-Blocking**: The main thread remains responsive, allowing your application to handle other requests while the database is loading or saving.
-3.  **Scalability**: Enables SencilloDB to handle JSON files that are larger than the available RAM (within reason, as the loaded data still resides in memory).
-
-## Usage
-
-This feature is **enabled by default** and requires no configuration. It is transparently handled by the `SencilloDB` class.
+`findMany` returns an array and sorts it before applying `skip` and `limit`. For long sequential reads, use the collection API's `_id` cursor so application memory is bounded by a batch:
 
 ```typescript
-import { SencilloDB } from "sencillodb";
+type Schema = { events: { type: string; payload: unknown } };
+const db = new SencilloDB<Schema>({ folder: "./data", sharding: true });
+const events = db.collection("events");
 
-// Stream processing is automatically used for all file operations
-const db = new SencilloDB({ file: "./large-db.json" });
+for await (const event of events.stream({ limit: 500 })) {
+  await send(event);
+}
 ```
+
+Each batch is a separate read-only transaction. Writers can run between batches, and newly inserted documents with higher IDs may appear later. The stream is not a historical snapshot.
+
+## Manual pages
+
+```javascript
+const first = await events.page({ limit: 100 });
+const second = await events.page({ limit: 100, cursor: first.nextCursor });
+```
+
+`page()` fetches one extra row to determine whether `nextCursor` exists. `page` and `stream` use ascending `_id` order and reject custom sort functions. `limit` is the page or batch size.
+
+## Persistence memory model
+
+Store reads and writes use Node's native JSON and gzip facilities. A single JSON file must fit comfortably in memory while it is parsed or serialized. Folder mode bounds this to one loaded collection; sharded mode bounds it to loaded shard payloads plus collection metadata. Use another database when an individual shard is too large to materialize safely.
+
+Writes use a unique temporary file, flush its contents, rename it over the destination, and attempt to flush the containing directory. This protects the previous complete file from partial replacement; it does not make a multi-file folder commit atomic across every file.

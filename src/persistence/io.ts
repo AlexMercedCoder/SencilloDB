@@ -1,29 +1,26 @@
-import { createReadStream, createWriteStream } from "node:fs";
-import { rename, unlink } from "node:fs/promises";
-import { pipeline } from "node:stream/promises";
+import { dirname } from "node:path";
+import { open, readFile, rename, unlink } from "node:fs/promises";
+import { promisify } from "node:util";
 import zlib from "node:zlib";
-import bfj from "bfj";
 import { CorruptDataError } from "../errors.js";
 
+const gzip = promisify(zlib.gzip);
+const gunzip = promisify(zlib.gunzip);
+
 /**
- * Reads a json file, transparently gunzipping it. Errors from any stage of the
- * pipeline reject the returned promise — a corrupt or truncated file must never
- * leave the caller waiting forever.
+ * Reads a json file, transparently gunzipping it. Parse and decompression errors
+ * become CorruptDataError with the affected path.
  */
-export const readJson = async (file: string, compression: boolean): Promise<any> => {
+export const readJson = async (
+  file: string,
+  compression: boolean,
+): Promise<any> => {
   try {
-    if (!compression) return await bfj.read(file);
-
-    const source = createReadStream(file);
-    const gunzip = zlib.createGunzip();
-    const stream = source.pipe(gunzip);
-
-    const failure = new Promise<never>((_resolve, reject) => {
-      source.once("error", reject);
-      gunzip.once("error", reject);
-    });
-
-    return await Promise.race([bfj.parse(stream), failure]);
+    const bytes = await readFile(file);
+    const json = compression
+      ? (await gunzip(bytes)).toString("utf8")
+      : bytes.toString("utf8");
+    return JSON.parse(json);
   } catch (error) {
     if (error instanceof CorruptDataError) throw error;
     throw new CorruptDataError(file, error);
@@ -31,23 +28,41 @@ export const readJson = async (file: string, compression: boolean): Promise<any>
 };
 
 /**
- * Writes a json file atomically: temp file first, then rename. `pipeline`
- * propagates errors across the streamify → gzip → write chain, so a failure
- * rejects instead of hanging (and the temp file is cleaned up).
+ * Writes a json file atomically: a unique temporary file is flushed before it
+ * is renamed, and failed writes clean up their temporary path.
  */
-export const writeJson = async (file: string, data: unknown, compression: boolean): Promise<void> => {
-  const tempFile = `${file}.tmp`;
+export const writeJson = async (
+  file: string,
+  data: unknown,
+  compression: boolean,
+): Promise<void> => {
+  const tempFile = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
-    if (compression) {
-      await pipeline(bfj.streamify(data), zlib.createGzip(), createWriteStream(tempFile));
-    } else {
-      await bfj.write(tempFile, data);
+    const json = JSON.stringify(data);
+    const payload = compression ? await gzip(json) : Buffer.from(json);
+    const handle = await open(tempFile, "wx");
+    try {
+      await handle.writeFile(payload);
+      await handle.sync();
+    } finally {
+      await handle.close();
     }
   } catch (error) {
     await unlink(tempFile).catch(() => undefined);
     throw error;
   }
   await rename(tempFile, file);
+  // Persist the directory entry as well as the file contents where supported.
+  try {
+    const directory = await open(dirname(file), "r");
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
+  } catch {
+    // Some platforms do not allow fsync on directory handles.
+  }
 };
 
 export const removeFile = async (file: string): Promise<void> => {

@@ -25,8 +25,16 @@ export interface StorageAdapter {
   listCollections(): Promise<string[]>;
   listShards(collection: string): Promise<string[]>;
   /** Persists everything a commit needs; `dirty` is meaningful for lazy adapters. */
-  saveDatabase(db: Database, dirty: Set<string>): Promise<void>;
-  saveCollection(name: string, collection: Collection): Promise<void>;
+  saveDatabase(
+    db: Database,
+    dirty: Set<string>,
+    dirtyShards: Map<string, Set<string>>,
+  ): Promise<void>;
+  saveCollection(
+    name: string,
+    collection: Collection,
+    dirtyShards?: Set<string>,
+  ): Promise<void>;
   saveShard(collection: string, index: string, data: any[]): Promise<void>;
   removeCollection(name: string): Promise<void>;
   removeShard(collection: string, index: string): Promise<void>;
@@ -41,5 +49,10 @@ export const createAdapter = (config: SencilloConfig): StorageAdapter => {
       : new FolderAdapter(config.folder, compression);
   }
 
-  return new SingleFileAdapter(config.file || "./sencillo.json", compression, config.loadHook, config.saveHook);
+  return new SingleFileAdapter(
+    config.file || "./sencillo.json",
+    compression,
+    config.loadHook,
+    config.saveHook,
+  );
 };

@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
-import { appendFile, open, readFile } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { CorruptDataError } from "./errors.js";
 import { removeFile } from "./persistence/io.js";
 import type { AofEffect, FsyncPolicy } from "./types.js";
 
@@ -32,21 +34,20 @@ export class AofLog {
 
   async append(effects: AofEffect[]): Promise<void> {
     if (effects.length === 0) return;
-    const payload = effects.map((effect) => JSON.stringify(effect)).join("\n") + "\n";
+    const body = JSON.stringify({ v: 2, tx: randomUUID(), effects });
+    const checksum = createHash("sha256").update(body).digest("hex");
+    const payload = JSON.stringify({ body, checksum }) + "\n";
 
-    if (this.#shouldSync()) {
-      const handle = await open(this.#file, "a");
-      try {
-        await handle.appendFile(payload);
+    const handle = await open(this.#file, "a");
+    try {
+      await handle.appendFile(payload);
+      if (this.#shouldSync()) {
         await handle.sync();
         this.#lastSync = Date.now();
-      } finally {
-        await handle.close();
       }
-      return;
+    } finally {
+      await handle.close();
     }
-
-    await appendFile(this.#file, payload);
   }
 
   #shouldSync(): boolean {
@@ -63,12 +64,42 @@ export class AofLog {
     const effects: AofEffect[] = [];
     const skipped: string[] = [];
 
-    for (const line of content.split("\n")) {
+    const lines = content.split("\n");
+    const lastNonEmpty = lines.reduce(
+      (last, line, index) => (line.trim() === "" ? last : index),
+      -1,
+    );
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
       if (line.trim() === "") continue;
       try {
-        effects.push(JSON.parse(line) as AofEffect);
-      } catch {
-        skipped.push(line);
+        const parsed = JSON.parse(line) as
+          AofEffect | { body: string; checksum: string };
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          "body" in parsed &&
+          "checksum" in parsed
+        ) {
+          const actual = createHash("sha256").update(parsed.body).digest("hex");
+          if (actual !== parsed.checksum) throw new Error("checksum mismatch");
+          const record = JSON.parse(parsed.body) as {
+            v: number;
+            effects: AofEffect[];
+          };
+          if (record.v !== 2 || !Array.isArray(record.effects))
+            throw new Error("invalid transaction record");
+          effects.push(...record.effects);
+        } else {
+          // Backward-compatible replay of v0.7 one-effect-per-line logs.
+          effects.push(parsed as AofEffect);
+        }
+      } catch (error) {
+        if (index === lastNonEmpty) {
+          skipped.push(line);
+          continue;
+        }
+        throw new CorruptDataError(this.#file, error);
       }
     }
 
@@ -78,5 +109,14 @@ export class AofLog {
   async truncate(): Promise<void> {
     await removeFile(this.#file);
     this.#lastSync = 0;
+  }
+
+  async size(): Promise<number> {
+    try {
+      return (await stat(this.#file)).size;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+      throw error;
+    }
   }
 }

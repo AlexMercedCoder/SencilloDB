@@ -1,0 +1,6 @@
+dist/
+coverage/
+node_modules/
+bench/tmp/
+test_*/
+package-lock.json

@@ -1,5 +1,73 @@
 import { ValidationError } from "./errors.js";
 
+const UNSAFE_PATH_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
+
+/** Rejects path segments that can escape a document and mutate an object's prototype. */
+export const assertSafePath = (path: unknown, label = "field"): string[] => {
+  if (typeof path !== "string" || path.length === 0) {
+    throw new ValidationError(`${label} must be a non empty string`);
+  }
+  const parts = path.split(".");
+  if (
+    parts.some((part) => part.length === 0 || UNSAFE_PATH_SEGMENTS.has(part))
+  ) {
+    throw new ValidationError(`${label} contains an unsafe path segment`);
+  }
+  return parts;
+};
+
+/** Normalizes a value to the durable JSON model and rejects silent data loss. */
+export const normalizeJsonValue = (
+  value: unknown,
+  label = "value",
+  seen = new WeakSet<object>(),
+): any => {
+  if (value === null || typeof value === "string" || typeof value === "boolean")
+    return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value))
+      throw new ValidationError(`${label} must not contain NaN or Infinity`);
+    return value;
+  }
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime()))
+      throw new ValidationError(`${label} contains an invalid Date`);
+    return value.toISOString();
+  }
+  if (typeof value !== "object")
+    throw new ValidationError(
+      `${label} contains a value that JSON cannot store`,
+    );
+  if (seen.has(value))
+    throw new ValidationError(`${label} contains a circular reference`);
+  seen.add(value);
+  try {
+    if (Array.isArray(value))
+      return value.map((item, index) =>
+        normalizeJsonValue(item, `${label}[${index}]`, seen),
+      );
+    const output: Record<string, any> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (UNSAFE_PATH_SEGMENTS.has(key))
+        throw new ValidationError(`${label} contains unsafe key '${key}'`);
+      output[key] = normalizeJsonValue(item, `${label}.${key}`, seen);
+    }
+    return output;
+  } finally {
+    seen.delete(value);
+  }
+};
+
+export const normalizeDocument = (
+  value: unknown,
+  label = "document",
+): Record<string, any> => {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new ValidationError(`${label} must be an object`);
+  }
+  return normalizeJsonValue(value, label);
+};
+
 export class Mutex {
   #queue: (() => void)[] = [];
   #locked = false;
@@ -55,9 +123,13 @@ export const assertName = (name: unknown, label: string): string => {
 
 /** Cache key for the LRU. Encoded segments can never contain ":" themselves. */
 export const cacheKey = (collection: string, index?: string): string =>
-  index === undefined ? encodeSegment(collection) : `${encodeSegment(collection)}::${encodeSegment(index)}`;
+  index === undefined
+    ? encodeSegment(collection)
+    : `${encodeSegment(collection)}::${encodeSegment(index)}`;
 
-export const parseCacheKey = (key: string): { collection: string; index?: string } => {
+export const parseCacheKey = (
+  key: string,
+): { collection: string; index?: string } => {
   const separator = key.indexOf("::");
   if (separator === -1) return { collection: decodeSegment(key) };
   return {
@@ -135,12 +207,14 @@ export const sortedRemove = (sorted: string[], key: string): void => {
   if (sorted[position] === key) sorted.splice(position, 1);
 };
 
-export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Accepts Date objects, epoch millis and parseable date strings. */
 export const toTimestamp = (value: unknown): number | undefined => {
   if (value instanceof Date) return value.getTime();
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "number")
+    return Number.isFinite(value) ? value : undefined;
   if (typeof value === "string") {
     const parsed = Date.parse(value);
     return Number.isNaN(parsed) ? undefined : parsed;

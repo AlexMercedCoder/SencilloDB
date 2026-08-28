@@ -54,7 +54,10 @@ export class LruCache {
   /** Drops every entry whose key belongs to `collection` (including its shards). */
   deleteCollection(encodedCollection: string): void {
     for (const key of [...this.#entries.keys()]) {
-      if (key === encodedCollection || key.startsWith(`${encodedCollection}::`)) {
+      if (
+        key === encodedCollection ||
+        key.startsWith(`${encodedCollection}::`)
+      ) {
         this.#entries.delete(key);
       }
     }
