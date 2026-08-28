@@ -78,6 +78,6 @@
     "typescript-eslint": "^8.68.0"
   },
   "dependencies": {
-    "@types/node": "^18.19.130"
+    "@types/node": "^26.3.0"
   }
 }
